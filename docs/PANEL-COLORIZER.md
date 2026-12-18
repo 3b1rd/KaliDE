@@ -1,6 +1,6 @@
 # Optional: panel translucency with Panel Colorizer
 
-Kali's Plasma Style may not expose the same panel opacity controls as Breeze. `KaliDE` does not patch the Kali theme or rewrite the Plasma panel layout. For a separate, reversible GUI control, use the third-party **Panel Colorizer** widget.
+Kali's Plasma Style may not expose the same panel opacity controls as Breeze. `kali-de` does not patch the Kali theme or rewrite the Plasma panel layout. For a separate, reversible GUI control, use the third-party **Panel Colorizer** widget.
 
 ## Install on Fedora KDE
 
@@ -24,7 +24,7 @@ Enable Plasma's **Blur** desktop effect if you want a frosted-glass appearance. 
 
 ## Important
 
-- Panel Colorizer is a separate third-party project, not part of Kali Linux or KaliDE.
+- Panel Colorizer is a separate third-party project, not part of Kali Linux or kali-de.
 - Adding a widget changes the panel's widget list, so this step is intentionally manual.
 - Its upstream README recommends logging out and back in (or restarting the Plasma shell user unit) after installing/updating the widget.
 - The upstream project documents how to disable/remove the widget and restore native panel appearance: [Panel Colorizer README](https://github.com/luisbocanegra/plasma-panel-colorizer#installation).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # KaliDE — Kali-inspired look for Fedora KDE Plasma.
-# Copyright (c) 2026 b1rd. Licensed under the MIT License.
+# Maintainer: 3b1rd (https://github.com/3b1rd)
 # User-local installation; no Kali/Debian packages are installed.
 set -Eeuo pipefail
 IFS=$'\n\t'

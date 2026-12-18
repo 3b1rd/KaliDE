@@ -4,7 +4,7 @@
 
 > Unofficial community project. It is not affiliated with or endorsed by Offensive Security or the Kali Linux team.
 
-**Maintainer:** [b1rd](https://github.com/b1rd)
+**Maintainer:** [3b1rd](https://github.com/3b1rd)
 
 **Version 1.0.0 — first release of KaliDE.**
 
@@ -31,7 +31,7 @@ The script installs theme files in the user's home directory. `sudo` is only use
 ## Quick start
 
 ```bash
-git clone https://github.com/b1rd/KaliDE.git
+git clone https://github.com/3b1rd/KaliDE.git
 cd KaliDE
 chmod +x kali-de.sh
 ./kali-de.sh install
@@ -117,4 +117,4 @@ For an optional GUI-managed solution, see [docs/PANEL-COLORIZER.md](docs/PANEL-C
 
 ## License
 
-The `kali-de.sh` script and documentation in this repository are copyright (c) 2026 b1rd and released under the MIT License. Third-party theme, icon, wallpaper and widget assets remain under their respective upstream licenses; see each upstream project for details. This repository downloads those assets at install time and does not bundle them.
+The `kali-de.sh` script and documentation in this repository are copyright (c) 2026 3b1rd and released under the MIT License. Third-party theme, icon, wallpaper and widget assets remain under their respective upstream licenses; see each upstream project for details. This repository downloads those assets at install time and does not bundle them.
