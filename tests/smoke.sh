@@ -2,6 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bash -n "$ROOT/kali-de.sh"
+test ! -e "$ROOT/README.ru.md"
 "$ROOT/kali-de.sh" help >/dev/null
 "$ROOT/kali-de.sh" --version | grep -q '^KaliDE '
 grep -Fq 'git clone --depth 1 "$url" "$destination"' "$ROOT/kali-de.sh"
@@ -35,6 +36,28 @@ HOME="$TEST_HOME" ROOT="$ROOT" bash -c '
   test ! -L "$target/apps/scalable/broken-alias.svg"
   test ! -L "$target/apps/scalable/cycle-a.svg"
   test ! -L "$target/apps/scalable/cycle-b.svg"
+'
+
+
+# Regression test: the KaliDE two-line prompt is role-aware and idempotent.
+PROMPT_HOME="$TEST_HOME/prompt-home"
+mkdir -p "$PROMPT_HOME"
+HOME="$PROMPT_HOME" ROOT="$ROOT" bash -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  prompt_file="$HOME/.zshrc"
+  printf "# Existing upstream Kali config\n" > "$prompt_file"
+  write_kalide_prompt_config "$prompt_file" user
+  write_kalide_prompt_config "$prompt_file" user
+  test "$(grep -c "^# >>> KaliDE two-line prompt >>>$" "$prompt_file")" -eq 1
+  grep -Fq 'PROMPT_ALTERNATIVE=twoline' "$prompt_file"
+  grep -Fq 'configure_prompt' "$prompt_file"
+  grep -Fq '㉿%m' "$prompt_file"
+  write_kalide_prompt_config "$prompt_file" root
+  test "$(grep -c "^# >>> KaliDE two-line prompt >>>$" "$prompt_file")" -eq 1
+  grep -Fq '%n💀%m' "$prompt_file"
+  grep -Fq '%F{red}#%b' "$prompt_file"
+  ! grep -Fq 'configure_prompt' "$prompt_file"
 '
 
 # Regression test: default-branch clone and latest-year sparse wallpapers checkout.

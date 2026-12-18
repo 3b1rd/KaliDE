@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # KaliDE — Kali-inspired look for Fedora KDE Plasma.
-# Maintainer: 3b1rd (https://github.com/3b1rd)
 # User-local installation; no Kali/Debian packages are installed.
 set -Eeuo pipefail
 IFS=$'\n\t'
@@ -8,7 +7,7 @@ IFS=$'\n\t'
 # Keep this internal id stable: existing installs store rollback snapshots and caches under it.
 APP="kali-de"
 BRAND="KaliDE"
-VERSION="1.0.0"
+VERSION="1.0.1"
 HOME_DIR="${HOME:?HOME is not set}"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/$APP"
 BACKUP_DIR="$STATE_ROOT/backup"
@@ -45,7 +44,7 @@ Usage:
   ./kali-de.sh help
 
 Install options:
-  --with-zsh           Install Zsh + Fedora plugins and Kali's upstream .zshrc.
+  --with-zsh           Install Zsh + Fedora plugins, Kali's .zshrc and a two-line user/root prompt.
   --set-default-shell  Also make Zsh the login shell (requires --with-zsh).
   --no-apply           Copy assets but do not apply the Kali Global Theme.
   --no-wallpapers      Skip the Kali wallpapers repository and image copy.
@@ -59,6 +58,7 @@ Notes:
   * It does not reset or rearrange your Plasma panels.
   * Wallpaper files are copied to ~/Pictures/Kali; choose one manually. Normal restore keeps this wallpaper archive.
   * Panel Colorizer is optional and is documented in docs/PANEL-COLORIZER.md.
+  * Root gets a red prompt in /root/.zshrc (backed up and restored); root's login shell is not changed.
 USAGE
 }
 
@@ -415,12 +415,136 @@ apply_kali_theme() {
   fi
 }
 
+write_kalide_prompt_config() {
+  local target="$1" role="$2" tmp
+  tmp="$(mktemp)"
+  if [[ -f "$target" ]]; then
+    # Remove an older KaliDE block before adding the current one (idempotent).
+    awk '
+      /^# >>> KaliDE two-line prompt >>>$/ { skip=1; next }
+      /^# <<< KaliDE two-line prompt <<<$/{ skip=0; next }
+      !skip { print }
+    ' "$target" > "$tmp"
+  fi
+
+  case "$role" in
+    user)
+      cat >> "$tmp" <<'ZSH'
+
+# >>> KaliDE two-line prompt >>>
+# Prefer Kali's upstream configure_prompt() (㉿ for users, 💀 for root).
+# Force the official two-line mode even if TERM detection disabled colors.
+if [[ -o interactive ]]; then
+  PROMPT_ALTERNATIVE=twoline
+  NEWLINE_BEFORE_PROMPT=yes
+  if (( $+functions[configure_prompt] )); then
+    color_prompt=yes
+    configure_prompt
+  elif (( EUID == 0 )); then
+    PROMPT=$'%F{blue}┌──(%B%F{red}%n💀%m%b%F{blue})-[%B%F{reset}%~%b%F{blue}]\n└─%B%F{red}#%b%F{reset} '
+    RPROMPT=''
+  else
+    PROMPT=$'%F{green}┌──(%B%F{blue}%n㉿%m%b%F{green})-[%B%F{reset}%~%b%F{green}]\n└─%B%F{blue}$%b%F{reset} '
+    RPROMPT=''
+  fi
+fi
+# <<< KaliDE two-line prompt <<<
+ZSH
+      ;;
+    root)
+      cat >> "$tmp" <<'ZSH'
+
+# >>> KaliDE two-line prompt >>>
+# Root-only fallback matching Kali's red username and skull marker.
+if [[ -o interactive ]]; then
+  PROMPT_ALTERNATIVE=twoline
+  NEWLINE_BEFORE_PROMPT=yes
+  PROMPT=$'%F{blue}┌──(%B%F{red}%n💀%m%b%F{blue})-[%B%F{reset}%~%b%F{blue}]\n└─%B%F{red}#%b%F{reset} '
+  RPROMPT=''
+fi
+# <<< KaliDE two-line prompt <<<
+ZSH
+      ;;
+    *)
+      rm -f -- "$tmp"
+      die "Unknown KaliDE prompt role: $role"
+      ;;
+  esac
+
+  cat "$tmp" > "$target"
+  rm -f -- "$tmp"
+}
+
+backup_root_zshrc() {
+  local root_zshrc_state="$BACKUP_DIR/root-zshrc.state" root_zshrc="/root/.zshrc" metadata
+  [[ -f "$root_zshrc_state" ]] && return 0
+
+  # Do not replace a root dotfile symlink: it may be managed by a separate dotfiles tool.
+  if sudo test -L "$root_zshrc"; then
+    warn "Root ~/.zshrc is a symlink; leaving it untouched. The red root prompt will not be installed automatically."
+    printf 'skipped-symlink\n' > "$root_zshrc_state"
+    return 0
+  fi
+
+  if sudo test -f "$root_zshrc"; then
+    sudo cat "$root_zshrc" > "$BACKUP_DIR/root-zshrc.original"
+    metadata="$(sudo stat -c '%a:%u:%g' "$root_zshrc")"
+    printf '%s\n' "$metadata" > "$BACKUP_DIR/root-zshrc.metadata"
+    chmod 600 "$BACKUP_DIR/root-zshrc.original" "$BACKUP_DIR/root-zshrc.metadata"
+    printf 'present\n' > "$root_zshrc_state"
+  else
+    printf 'absent\n' > "$root_zshrc_state"
+  fi
+  chmod 600 "$root_zshrc_state"
+}
+
+install_root_zsh_prompt() {
+  local tmp
+  backup_root_zshrc
+  [[ "$(cat "$BACKUP_DIR/root-zshrc.state")" == "skipped-symlink" ]] && return 0
+
+  tmp="$(mktemp)"
+  if sudo test -f /root/.zshrc; then
+    sudo cat /root/.zshrc > "$tmp"
+  fi
+  write_kalide_prompt_config "$tmp" root
+  sudo install -o root -g root -m 600 "$tmp" /root/.zshrc
+  rm -f -- "$tmp"
+  ok "Installed the red two-line Zsh prompt for root in /root/.zshrc."
+  log "To open a root Zsh with this prompt, run: sudo -i zsh"
+}
+
+restore_root_zshrc() {
+  local state_file="$BACKUP_DIR/root-zshrc.state" state metadata mode owner group
+  [[ -f "$state_file" ]] || return 0
+  state="$(cat "$state_file")"
+  case "$state" in
+    present)
+      [[ -f "$BACKUP_DIR/root-zshrc.original" ]] || { warn "Root Zsh backup is missing; leaving /root/.zshrc unchanged."; return 0; }
+      metadata="$(cat "$BACKUP_DIR/root-zshrc.metadata" 2>/dev/null || printf '600:0:0')"
+      IFS=: read -r mode owner group <<< "$metadata"
+      sudo install -o "$owner" -g "$group" -m "$mode" "$BACKUP_DIR/root-zshrc.original" /root/.zshrc
+      ok "Restored the original /root/.zshrc."
+      ;;
+    absent)
+      sudo rm -f /root/.zshrc
+      ok "Removed the root .zshrc created by KaliDE."
+      ;;
+    skipped-symlink)
+      log "Root .zshrc was a symlink and was not changed; nothing to restore."
+      ;;
+    *)
+      warn "Unknown root Zsh backup state '$state'; leaving /root/.zshrc unchanged."
+      ;;
+  esac
+}
+
 install_zsh() {
   local defaults="$CACHE_ROOT/kali-defaults" zshrc_source=""
   command -v sudo >/dev/null 2>&1 || die "sudo is required to install Fedora's Zsh packages."
   sudo dnf install -y zsh zsh-syntax-highlighting zsh-autosuggestions util-linux-user
   clone_or_update "$KALI_DEFAULTS_URL" "$defaults"
-  zshrc_source="$(find "$defaults" -type f -name '.zshrc' -print -quit)"
+  zshrc_source="$(find -L "$defaults" -type f -name '.zshrc' -print -quit)"
   [[ -n "$zshrc_source" ]] || die "Could not find the upstream Kali .zshrc in kali-defaults."
   backup_path .zshrc shell
   cp -f -- "$zshrc_source" "$HOME_DIR/.zshrc"
@@ -438,7 +562,11 @@ ZSH
 [[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
 ZSH
   fi
-  ok "Installed Kali's upstream Zsh configuration."
+
+  # Always set our deterministic two-line prompt after upstream Kali config.
+  write_kalide_prompt_config "$HOME_DIR/.zshrc" user
+  install_root_zsh_prompt
+  ok "Installed Kali's upstream Zsh configuration and KaliDE's two-line colored prompt."
 
   if [[ "${SET_DEFAULT_SHELL:-0}" == "1" ]]; then
     local zsh_bin
@@ -574,6 +702,7 @@ restore_command() {
   if ((original)); then
     log "Restoring all saved settings and managed files from the pre-install snapshot..."
     read_manifest_restore all
+    restore_root_zshrc
     restore_login_shell
     ok "Original pre-install files restored. No Global Theme was forced."
   else
@@ -581,6 +710,7 @@ restore_command() {
     apply_breeze_dark
     read_manifest_restore assets
     read_manifest_restore shell
+    restore_root_zshrc
     restore_login_shell
     ok "KaliDE assets rolled back. Plasma panel layout was not reset."
   fi
@@ -606,7 +736,13 @@ status_command() {
   printf 'Kali wallpapers: '
   [[ -d "$HOME_DIR/Pictures/Kali" ]] && echo copied-to-~/Pictures/Kali || echo not-found
   printf 'Kali Zsh config marker: '
-  grep -q 'Kali' "$HOME_DIR/.zshrc" 2>/dev/null && echo possible || echo not-detected
+  grep -q 'KaliDE two-line prompt' "$HOME_DIR/.zshrc" 2>/dev/null && echo installed || echo not-detected
+  printf 'Root Zsh prompt: '
+  if [[ -f "$BACKUP_DIR/root-zshrc.state" ]]; then
+    case "$(cat "$BACKUP_DIR/root-zshrc.state")" in present|absent) echo installed ;; skipped-symlink) echo skipped-symlink ;; *) echo unknown ;; esac
+  else
+    echo not-managed
+  fi
 }
 
 main() {
