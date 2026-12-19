@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# KaliDE — Kali-inspired look for Fedora KDE Plasma.
-# User-local installation; no Kali/Debian packages are installed.
+# KaliDE — Kali-inspired desktop customization for Linux.
+# Tested baseline: Fedora KDE Plasma 6. Other platforms require --experimental.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
 # Keep this internal id stable: existing installs store rollback snapshots and caches under it.
 APP="kali-de"
 BRAND="KaliDE"
-VERSION="1.0.1"
+VERSION="1.1.1"
 HOME_DIR="${HOME:?HOME is not set}"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/$APP"
 BACKUP_DIR="$STATE_ROOT/backup"
@@ -22,11 +22,23 @@ DATA_REL="${DATA_HOME#"$HOME_DIR/"}"
 KALI_THEMES_URL="https://gitlab.com/kalilinux/packages/kali-themes.git"
 KALI_WALLPAPERS_URL="https://gitlab.com/kalilinux/packages/kali-wallpapers.git"
 KALI_DEFAULTS_URL="https://gitlab.com/kalilinux/packages/kali-defaults.git"
+KALI_ADW_GTK3_URL="https://gitlab.com/kalilinux/packages/adw-gtk3-kali.git"
 FLAT_REMIX_URL="https://github.com/daniruiz/flat-remix.git"
 
 KALI_LOOK_ID="org.kali.kalidark.desktop"
 BREEZE_DARK_ID="org.kde.breezedark.desktop"
 BREEZE_LIGHT_ID="org.kde.breeze.desktop"
+
+# Runtime platform data. Fedora KDE remains the tested baseline; all other
+# distributions and non-KDE desktops require the explicit --experimental flag.
+OS_ID="unknown"
+OS_LIKE=""
+OS_PRETTY_NAME="unknown Linux"
+PACKAGE_MANAGER=""
+PRIVILEGE_CMD=""
+DESKTOP_KIND="unknown"
+EXPERIMENTAL=0
+APT_UPDATED=0
 
 log()  { printf '\033[1;34m[KaliDE]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[KaliDE]\033[0m %s\n' "$*"; }
@@ -35,7 +47,14 @@ die()  { printf '\033[1;31m[KaliDE]\033[0m ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
   cat <<USAGE
-KaliDE $VERSION — Kali-inspired desktop setup for Fedora KDE Plasma
+KaliDE $VERSION — Kali-inspired desktop customization for Linux
+
+Tested baseline:
+  Fedora Linux + KDE Plasma 6
+
+Experimental (not yet validated by the maintainer):
+  GNOME on Fedora and other Linux distributions with KDE/GNOME/GTK desktops.
+  Package managers detected: DNF, APT, Pacman, Zypper and APK.
 
 Usage:
   ./kali-de.sh install [options]
@@ -44,44 +63,153 @@ Usage:
   ./kali-de.sh help
 
 Install options:
-  --with-zsh           Install Zsh + Fedora plugins, Kali's .zshrc and a two-line user/root prompt.
+  --experimental       Allow non-Fedora systems and non-KDE desktop sessions (UNTESTED).
+  --with-zsh           Install Zsh + available plugins, Kali's .zshrc and the two-line prompt.
   --set-default-shell  Also make Zsh the login shell (requires --with-zsh).
-  --no-apply           Copy assets but do not apply the Kali Global Theme.
+  --no-apply           Copy assets but do not apply desktop appearance settings.
   --no-wallpapers      Skip the Kali wallpapers repository and image copy.
 
 Restore:
-  restore              Apply Breeze Dark and roll back KaliDE-managed assets.
-  restore --original   Restore backed-up config files exactly as they were before install.
+  restore              Restore pre-install appearance settings and KaliDE-managed assets.
+  restore --original   Also restore saved desktop configuration files exactly.
 
 Notes:
-  * The script does not use sudo for theme installation.
-  * It does not reset or rearrange your Plasma panels.
-  * Wallpaper files are copied to ~/Pictures/Kali; choose one manually. Normal restore keeps this wallpaper archive.
-  * Panel Colorizer is optional and is documented in docs/PANEL-COLORIZER.md.
+  * Fedora KDE is the only tested platform. Fedora GNOME and other target distributions are experimental.
+  * Kali Linux itself is intentionally not a target; Kali repositories are used only as upstream asset sources.
+  * Theme assets are installed in the current user's home directory; no Kali repositories are added to the host.
+  * KDE gets Plasma/Global Theme and Konsole integration. GNOME gets GTK/icon and optional Shell theme integration.
+  * Other desktops receive GTK/icon/wallpaper assets only; desktop-specific layout is not changed.
+  * GNOME Shell styling requires the User Themes extension to be installed and enabled separately.
+  * The script does not reset or rearrange panels/docks.
+  * Wallpapers are copied to ~/Pictures/Kali; choose one manually. Normal restore keeps this archive.
+  * Panel Colorizer is optional and documented in docs/PANEL-COLORIZER.md.
   * Root gets a red prompt in /root/.zshrc (backed up and restored); root's login shell is not changed.
 USAGE
 }
 
-require_user_session() {
-  [[ "${EUID:-$(id -u)}" -ne 0 ]] || die "Do not run this script as root. Run it as your desktop user."
-  [[ -r /etc/os-release ]] || die "Cannot identify the operating system."
+detect_desktop_kind() {
+  local current
+  current="${XDG_CURRENT_DESKTOP:-} ${XDG_SESSION_DESKTOP:-} ${DESKTOP_SESSION:-}"
+  current="${current,,}"
+
+  if [[ -n "${KDE_FULL_SESSION:-}" || "$current" == *kde* || "$current" == *plasma* ]]; then
+    DESKTOP_KIND="kde"
+  elif [[ "$current" == *gnome* ]]; then
+    DESKTOP_KIND="gnome"
+  elif [[ "$current" == *xfce* ]]; then
+    DESKTOP_KIND="xfce"
+  elif [[ "$current" == *cinnamon* ]]; then
+    DESKTOP_KIND="cinnamon"
+  elif [[ "$current" == *mate* ]]; then
+    DESKTOP_KIND="mate"
+  elif [[ "$current" == *lxqt* ]]; then
+    DESKTOP_KIND="lxqt"
+  else
+    DESKTOP_KIND="gtk"
+  fi
+}
+
+detect_package_manager() {
+  if command -v dnf >/dev/null 2>&1; then PACKAGE_MANAGER="dnf"
+  elif command -v apt-get >/dev/null 2>&1; then PACKAGE_MANAGER="apt-get"
+  elif command -v pacman >/dev/null 2>&1; then PACKAGE_MANAGER="pacman"
+  elif command -v zypper >/dev/null 2>&1; then PACKAGE_MANAGER="zypper"
+  elif command -v apk >/dev/null 2>&1; then PACKAGE_MANAGER="apk"
+  else PACKAGE_MANAGER=""
+  fi
+
+  if command -v sudo >/dev/null 2>&1; then PRIVILEGE_CMD="sudo"
+  elif command -v doas >/dev/null 2>&1; then PRIVILEGE_CMD="doas"
+  else PRIVILEGE_CMD=""
+  fi
+}
+
+run_privileged() {
+  [[ -n "$PRIVILEGE_CMD" ]] || die "Neither sudo nor doas is available for this privileged operation."
+  "$PRIVILEGE_CMD" "$@"
+}
+
+load_os_release() {
+  [[ -r /etc/os-release ]] || die "Cannot identify the operating system (/etc/os-release is missing)."
   # shellcheck disable=SC1091
   . /etc/os-release
-  [[ "${ID:-}" == "fedora" || " ${ID_LIKE:-} " == *" fedora "* ]] || \
-    die "This project currently targets Fedora. Detected: ${PRETTY_NAME:-unknown}."
-  if [[ "${XDG_CURRENT_DESKTOP:-} ${DESKTOP_SESSION:-}" != *KDE* && -z "${KDE_FULL_SESSION:-}" ]]; then
-    warn "A KDE session was not detected. Continue only from Fedora KDE Plasma."
+  OS_ID="${ID:-unknown}"
+  OS_LIKE="${ID_LIKE:-}"
+  OS_PRETTY_NAME="${PRETTY_NAME:-$OS_ID}"
+}
+
+reject_upstream_os() {
+  # Kali is the source of the assets, not a target for KaliDE customization.
+  # Keep this guard unconditional, including when --experimental is supplied.
+  if [[ "${OS_ID,,}" == "kali" ]]; then
+    die "Kali Linux is an upstream asset source, not a KaliDE target. Install KaliDE on Fedora, Debian, Ubuntu, Arch, openSUSE or another supported non-Kali Linux distribution."
   fi
-  command -v dnf >/dev/null 2>&1 || warn "dnf was not found; optional package installation may not work."
+}
+
+install_packages() {
+  (($#)) || return 0
+  [[ -n "$PRIVILEGE_CMD" ]] || die "sudo or doas is required to install system packages."
+  case "$PACKAGE_MANAGER" in
+    dnf)
+      run_privileged dnf install -y "$@"
+      ;;
+    apt-get)
+      if ((APT_UPDATED == 0)); then
+        run_privileged apt-get update
+        APT_UPDATED=1
+      fi
+      run_privileged apt-get install -y "$@"
+      ;;
+    pacman)
+      # Do not run -Sy alone: Arch-based systems should not be partially upgraded.
+      # Use the already-synchronised local package database; users can update the
+      # full system separately with their normal maintenance workflow.
+      run_privileged pacman -S --needed --noconfirm "$@"
+      ;;
+    zypper)
+      run_privileged zypper --non-interactive install -y "$@"
+      ;;
+    apk)
+      run_privileged apk add "$@"
+      ;;
+    *)
+      die "No supported package manager was detected. Install these packages manually: $*"
+      ;;
+  esac
+}
+
+require_user_session() {
+  [[ "${EUID:-$(id -u)}" -ne 0 ]] || die "Do not run this script as root. Run it as your desktop user."
+  [[ "$(uname -s)" == "Linux" ]] || die "KaliDE currently supports Linux systems only."
+  load_os_release
+  reject_upstream_os
+  detect_package_manager
+  detect_desktop_kind
+
+  if [[ "$OS_ID" != "fedora" || "$DESKTOP_KIND" != "kde" ]]; then
+    if ((EXPERIMENTAL == 0)); then
+      die "Detected $OS_PRETTY_NAME / $DESKTOP_KIND. Fedora KDE is the tested baseline. Re-run with --experimental to continue at your own risk."
+    fi
+    warn "UNTESTED PLATFORM: $OS_PRETTY_NAME / $DESKTOP_KIND. Fedora KDE is the only maintainer-tested combination."
+  else
+    log "Detected tested baseline: $OS_PRETTY_NAME / KDE Plasma."
+  fi
+
+  if [[ -z "$PACKAGE_MANAGER" ]]; then
+    warn "No supported package manager detected. Theme installation can continue if git is installed; optional package installation will not work."
+  fi
+  if [[ -z "$PRIVILEGE_CMD" ]]; then
+    warn "Neither sudo nor doas was detected. KaliDE can still copy user-level theme assets, but cannot install packages or manage root's Zsh config."
+  fi
 }
 
 ensure_tools() {
   local missing=()
   command -v git >/dev/null 2>&1 || missing+=(git)
   if ((${#missing[@]})); then
-    command -v sudo >/dev/null 2>&1 || die "Missing ${missing[*]} and sudo is unavailable. Install them and retry."
-    log "Installing required download tools: ${missing[*]}"
-    sudo dnf install -y "${missing[@]}"
+    [[ -n "$PACKAGE_MANAGER" ]] || die "Missing ${missing[*]} and no supported package manager is available. Install them manually."
+    log "Installing required tools: ${missing[*]}"
+    install_packages "${missing[@]}"
   fi
 }
 
@@ -181,15 +309,29 @@ clone_wallpapers_sparse() {
 }
 
 copy_dir_managed() {
-  local source="$1" rel_target="$2" category="${3:-assets}"
+  local source="$1" rel_target="$2" category="${3:-assets}" target link removed=0
   [[ -d "$source" ]] || return 0
   backup_path "$rel_target" "$category"
-  local target="$HOME_DIR/$rel_target"
+  target="$HOME_DIR/$rel_target"
   mkdir -p "$(dirname "$target")"
   rm -rf -- "$target"
   mkdir -p "$target"
-  cp -aL -- "$source/." "$target/"
+
+  # Preserve the upstream tree's symlinks instead of dereferencing them. This
+  # avoids cp -L failures on dangling/cyclic aliases and keeps valid relative
+  # links working when their targets are included in the copied tree.
+  cp -a -- "$source/." "$target/"
+  while IFS= read -r -d '' link; do
+    if [[ ! -e "$link" ]]; then
+      rm -f -- "$link"
+      removed=$((removed + 1))
+    fi
+  done < <(find "$target" -type l -print0)
+
   ok "Installed $rel_target"
+  if ((removed > 0)); then
+    warn "Skipped $removed broken or cyclic symlinks while copying $rel_target."
+  fi
 }
 
 copy_flat_remix_theme() {
@@ -234,21 +376,13 @@ copy_file_managed() {
   ok "Installed $rel_target"
 }
 
-install_kali_assets() {
-  local themes="$CACHE_ROOT/kali-themes" icons="$CACHE_ROOT/flat-remix" wallpapers="$CACHE_ROOT/kali-wallpapers"
-  clone_or_update "$KALI_THEMES_URL" "$themes"
-  clone_or_update "$FLAT_REMIX_URL" "$icons"
-  if ((INSTALL_WALLPAPERS)); then
-    clone_wallpapers_sparse "$KALI_WALLPAPERS_URL" "$wallpapers"
-  fi
+install_plasma_assets() {
+  local themes="$1" source name
 
-  # Plasma desktop themes (including Kali Purple, if present).
-  local source name
   for source in "$themes"/share/plasma/desktoptheme/kali "$themes"/share/plasma/desktoptheme/kali-purple; do
     [[ -d "$source" ]] && copy_dir_managed "$source" "$DATA_REL/plasma/desktoptheme/$(basename "$source")"
   done
 
-  # Kali Global Themes (Dark/Light and Purple variants).
   if [[ -d "$themes/share/plasma/look-and-feel" ]]; then
     while IFS= read -r -d '' source; do
       name="$(basename "$source")"
@@ -256,7 +390,6 @@ install_kali_assets() {
     done < <(find -L "$themes/share/plasma/look-and-feel" -mindepth 1 -maxdepth 1 -type d -print0)
   fi
 
-  # Color schemes.
   if [[ -d "$themes/share/color-schemes" ]]; then
     while IFS= read -r -d '' source; do
       name="$(basename "$source")"
@@ -264,15 +397,6 @@ install_kali_assets() {
     done < <(find -L "$themes/share/color-schemes" -maxdepth 1 -type f -name 'Kali*.colors' -print0)
   fi
 
-  # GTK themes.
-  if [[ -d "$themes/share/themes" ]]; then
-    while IFS= read -r -d '' source; do
-      name="$(basename "$source")"
-      [[ "$name" == Kali-* ]] && copy_dir_managed "$source" "$DATA_REL/themes/$name"
-    done < <(find -L "$themes/share/themes" -mindepth 1 -maxdepth 1 -type d -name 'Kali-*' -print0)
-  fi
-
-  # Some versions may include Aurorae decorations; current Kali sources may not.
   if [[ -d "$themes/share/aurorae/themes" ]]; then
     while IFS= read -r -d '' source; do
       name="$(basename "$source")"
@@ -282,11 +406,33 @@ install_kali_assets() {
     log "No Aurorae theme directory in this Kali source revision; keeping Breeze window decorations."
   fi
 
-  # Flat-Remix icon set. Do not dereference upstream symlinks recursively.
+  install_konsole_assets "$themes"
+}
+
+install_gtk_theme_assets() {
+  local themes="$1" source name
+  [[ -d "$themes/share/themes" ]] || { warn "Kali GTK/GNOME theme directory was not found in kali-themes."; return 0; }
+
+  # Copy all Kali-prefixed theme roots (including GNOME Shell CSS subtrees such
+  # as Kali/gnome-shell when the current upstream checkout provides them).
+  while IFS= read -r -d '' source; do
+    name="$(basename "$source")"
+    copy_dir_managed "$source" "$DATA_REL/themes/$name"
+  done < <(find -L "$themes/share/themes" -mindepth 1 -maxdepth 1 -type d -name 'Kali*' -print0)
+}
+
+install_kali_assets() {
+  local themes="$CACHE_ROOT/kali-themes" icons="$CACHE_ROOT/flat-remix" wallpapers="$CACHE_ROOT/kali-wallpapers"
+  clone_or_update "$KALI_THEMES_URL" "$themes"
+  clone_or_update "$FLAT_REMIX_URL" "$icons"
+  if ((INSTALL_WALLPAPERS)); then
+    clone_wallpapers_sparse "$KALI_WALLPAPERS_URL" "$wallpapers"
+  fi
+
+  # Shared assets: usable by GNOME, KDE and GTK-based sessions.
+  install_gtk_theme_assets "$themes"
   copy_flat_remix_theme "$icons/Flat-Remix-Blue-Dark" "$DATA_REL/icons/Flat-Remix-Blue-Dark"
 
-  # Copy only the newest year's actual background images; do not copy all
-  # historical releases or KDE metadata/symlink trees. Never change wallpaper.
   if ((INSTALL_WALLPAPERS)); then
     if [[ -d "$wallpapers/$WALLPAPER_YEAR/backgrounds" ]]; then
       copy_dir_managed "$wallpapers/$WALLPAPER_YEAR/backgrounds" "Pictures/Kali/$WALLPAPER_YEAR" wallpaper
@@ -297,7 +443,188 @@ install_kali_assets() {
     log "Skipping Kali wallpapers (--no-wallpapers)."
   fi
 
-  install_konsole_assets "$themes"
+  case "$DESKTOP_KIND" in
+    kde)
+      install_plasma_assets "$themes"
+      ;;
+    gnome)
+      install_adw_gtk3_kali_assets
+      log "GNOME detected: installed Kali GTK, Adw GTK3 and icon assets; GNOME settings will be applied separately."
+      ;;
+    *)
+      warn "Desktop '$DESKTOP_KIND' is in experimental GTK-only mode: copied assets are available for manual selection; panel/dock and shell settings are not changed."
+      ;;
+  esac
+}
+
+install_adw_gtk3_kali_assets() {
+  local repo="$CACHE_ROOT/adw-gtk3-kali" source_root="" source name target rel version
+  clone_or_update "$KALI_ADW_GTK3_URL" "$repo"
+
+  # The Kali package tracks upstream theme sources as a submodule in current
+  # revisions. Initialise it when present; continue with package-staged assets
+  # if the submodule cannot be fetched.
+  git -C "$repo" submodule update --init --depth 1 --recursive || \
+    warn "Could not initialise the adw-gtk3-kali source submodule; checking for already-present theme files."
+
+  if [[ -d "$repo/gtk/src/adw-gtk3" && -d "$repo/gtk/src/adw-gtk3-dark" ]]; then
+    source_root="$repo/gtk/src"
+    for name in adw-gtk3 adw-gtk3-dark; do
+      copy_dir_managed "$source_root/$name" "$DATA_REL/themes/$name"
+    done
+
+    # Recreate Kali's blue accent wrappers from the upstream package rules.
+    # The GTK3/GTK4 CSS itself remains upstream; these small files only select
+    # the blue accent color used by Kali's default GNOME theme.
+    for name in adw-gtk3-blue adw-gtk3-blue-dark; do
+      rel="$DATA_REL/themes/$name"
+      backup_path "$rel" assets
+      target="$HOME_DIR/$rel"
+      rm -rf -- "$target"
+      mkdir -p "$target"
+      cat > "$target/index.theme" <<THEME
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=$name
+Comment=Kali blue accent variant of Adw GTK3
+THEME
+      for version in 3 4; do
+        [[ -d "$DATA_HOME/themes/adw-gtk3/gtk-$version.0" ]] || continue
+        mkdir -p "$target/gtk-$version.0"
+        if [[ "$name" == "adw-gtk3-blue" ]]; then
+          cat > "$target/gtk-$version.0/gtk.css" <<CSS
+@import "../../adw-gtk3/gtk-$version.0/gtk.css";
+@define-color accent_bg_color #2777ff;
+CSS
+          if [[ -d "$DATA_HOME/themes/adw-gtk3-dark/gtk-$version.0" ]]; then
+            cat > "$target/gtk-$version.0/gtk-dark.css" <<CSS
+@import "../../adw-gtk3-dark/gtk-$version.0/gtk.css";
+@define-color accent_bg_color #2777ff;
+CSS
+          fi
+        else
+          cat > "$target/gtk-$version.0/gtk.css" <<CSS
+@import "../../adw-gtk3-dark/gtk-$version.0/gtk.css";
+@define-color accent_bg_color #2777ff;
+CSS
+          cp -f "$target/gtk-$version.0/gtk.css" "$target/gtk-$version.0/gtk-dark.css"
+        fi
+      done
+      ok "Installed $name"
+    done
+    return 0
+  fi
+
+  # Some packaging revisions may include ready-to-install theme directories.
+  for source in "$repo/debian/adw-gtk3-kali/usr/share/themes" "$repo/usr/share/themes"; do
+    [[ -d "$source" ]] || continue
+    source_root="$source"
+    break
+  done
+  if [[ -n "$source_root" ]]; then
+    while IFS= read -r -d '' source; do
+      name="$(basename "$source")"
+      copy_dir_managed "$source" "$DATA_REL/themes/$name"
+    done < <(find -L "$source_root" -mindepth 1 -maxdepth 1 -type d -name 'adw-gtk3*' -print0)
+  else
+    warn "Could not locate Adw GTK3 theme sources in the current adw-gtk3-kali checkout. GNOME will use the Kali GTK theme assets available from kali-themes instead."
+  fi
+}
+
+# Back up individual GNOME settings as GVariant text encoded in base64. This is
+# deliberately limited to keys KaliDE changes, not a full dconf dump.
+gsettings_key_available() {
+  local schema="$1" key="$2"
+  command -v gsettings >/dev/null 2>&1 || return 1
+  gsettings list-schemas 2>/dev/null | grep -Fxq "$schema" || return 1
+  gsettings list-keys "$schema" 2>/dev/null | grep -Fxq "$key" || return 1
+  [[ "$(gsettings writable "$schema" "$key" 2>/dev/null || echo false)" == "true" ]]
+}
+
+backup_gsettings_key() {
+  local schema="$1" key="$2" value encoded
+  gsettings_key_available "$schema" "$key" || return 0
+  mkdir -p "$BACKUP_DIR"
+  touch "$BACKUP_DIR/gnome-settings.tsv"
+  if awk -F '\t' -v s="$schema" -v k="$key" '$1==s && $2==k {found=1} END {exit !found}' "$BACKUP_DIR/gnome-settings.tsv"; then
+    return 0
+  fi
+  value="$(gsettings get "$schema" "$key")" || return 0
+  encoded="$(printf '%s' "$value" | base64 | tr -d '\n')"
+  printf '%s\t%s\t%s\n' "$schema" "$key" "$encoded" >> "$BACKUP_DIR/gnome-settings.tsv"
+}
+
+set_gsettings_managed() {
+  local schema="$1" key="$2" value="$3"
+  gsettings_key_available "$schema" "$key" || { warn "GNOME setting $schema/$key is unavailable or not writable."; return 0; }
+  backup_gsettings_key "$schema" "$key"
+  if gsettings set "$schema" "$key" "$value"; then
+    ok "Applied GNOME setting $schema/$key."
+  else
+    warn "Could not set GNOME setting $schema/$key."
+  fi
+}
+
+apply_gnome_theme() {
+  local gtk_theme="" shell_css="" shell_root="" shell_theme="" user_theme_uuid="user-theme@gnome-shell-extensions.gcampax.github.com"
+
+  command -v gsettings >/dev/null 2>&1 || { warn "gsettings is unavailable; GNOME assets are installed but not applied."; return 0; }
+
+  # Current Kali GNOME uses Kali's blue Adw GTK3 variant. Retain the older
+  # Kali-Dark/Kali themes as fallbacks for source revisions without Adw assets.
+  if [[ -d "$DATA_HOME/themes/adw-gtk3-blue-dark" ]]; then
+    gtk_theme="adw-gtk3-blue-dark"
+  elif [[ -d "$DATA_HOME/themes/Kali-Dark" ]]; then
+    gtk_theme="Kali-Dark"
+  elif [[ -d "$DATA_HOME/themes/Kali" ]]; then
+    gtk_theme="Kali"
+  fi
+
+  if [[ -n "$gtk_theme" ]]; then
+    set_gsettings_managed org.gnome.desktop.interface gtk-theme "'$gtk_theme'"
+  else
+    warn "No obvious Kali GTK theme directory was installed; choose a theme manually in GNOME Tweaks."
+  fi
+
+  if [[ -d "$DATA_HOME/icons/Flat-Remix-Blue-Dark" ]]; then
+    set_gsettings_managed org.gnome.desktop.interface icon-theme "'Flat-Remix-Blue-Dark'"
+  fi
+  set_gsettings_managed org.gnome.desktop.interface color-scheme "'prefer-dark'"
+
+  # Kali's GNOME Shell theme is shipped as a gnome-shell/ subtree under a theme
+  # root in some kali-themes revisions. Do not invent a name if no CSS is found.
+  shell_css="$(find "$DATA_HOME/themes" -type f -path '*/gnome-shell/gnome-shell.css' -print -quit 2>/dev/null || true)"
+  if [[ -n "$shell_css" ]]; then
+    shell_root="$(dirname "$(dirname "$shell_css")")"
+    shell_theme="$(basename "$shell_root")"
+    if gsettings_key_available org.gnome.shell.extensions.user-theme name; then
+      set_gsettings_managed org.gnome.shell.extensions.user-theme name "'$shell_theme'"
+      if command -v gnome-extensions >/dev/null 2>&1 && ! gnome-extensions list --enabled 2>/dev/null | grep -Fxq "$user_theme_uuid"; then
+        warn "Kali Shell CSS was found, but the User Themes extension is not enabled. Enable '$user_theme_uuid' in Extensions to use it."
+      fi
+    else
+      warn "Kali Shell CSS was found ('$shell_theme'), but the GNOME User Themes extension/schema is unavailable. GTK styling is still applied."
+    fi
+  else
+    warn "No gnome-shell/gnome-shell.css was found in the current Kali theme checkout; GNOME Shell will keep its current shell theme."
+  fi
+
+  log "GNOME theme settings applied where supported. Wallpaper and GNOME Shell extensions are not changed automatically."
+}
+
+restore_gsettings() {
+  local schema key encoded value
+  [[ -f "$BACKUP_DIR/gnome-settings.tsv" ]] || return 0
+  command -v gsettings >/dev/null 2>&1 || { warn "gsettings unavailable; cannot automatically restore GNOME settings. Backup retained in $BACKUP_DIR/gnome-settings.tsv."; return 0; }
+  while IFS=$'\t' read -r schema key encoded; do
+    [[ -n "$schema" && -n "$key" && -n "$encoded" ]] || continue
+    value="$(printf '%s' "$encoded" | base64 -d 2>/dev/null || true)"
+    [[ -n "$value" ]] || continue
+    if gsettings_key_available "$schema" "$key"; then
+      gsettings set "$schema" "$key" "$value" || warn "Could not restore GNOME setting $schema/$key."
+    fi
+  done < "$BACKUP_DIR/gnome-settings.tsv"
+  ok "Restored the original GNOME appearance settings."
 }
 
 install_konsole_assets() {
@@ -395,24 +722,35 @@ PROFILE
 
 apply_kali_theme() {
   if [[ "${NO_APPLY:-0}" == "1" ]]; then
-    log "Skipping Global Theme application (--no-apply)."
+    log "Skipping desktop appearance application (--no-apply)."
     return 0
   fi
-  command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
-  if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
-    if plasma-apply-lookandfeel --list 2>/dev/null | grep -Fq "$KALI_LOOK_ID"; then
-      # Do not pass --resetLayout: keep the user's panel/widget arrangement.
-      if plasma-apply-lookandfeel --apply "$KALI_LOOK_ID"; then
-        ok "Applied Kali Dark Global Theme (panel layout was not reset)."
+
+  case "$DESKTOP_KIND" in
+    kde)
+      command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+      if command -v plasma-apply-lookandfeel >/dev/null 2>&1; then
+        if plasma-apply-lookandfeel --list 2>/dev/null | grep -Fq "$KALI_LOOK_ID"; then
+          # Do not pass --resetLayout: keep the user's panel/widget arrangement.
+          if plasma-apply-lookandfeel --apply "$KALI_LOOK_ID"; then
+            ok "Applied Kali Dark Global Theme (panel layout was not reset)."
+          else
+            warn "Plasma could not apply the Kali Global Theme automatically. Select it manually in System Settings."
+          fi
+        else
+          warn "Kali Global Theme was not listed by Plasma. Select '$KALI_LOOK_ID' manually in System Settings."
+        fi
       else
-        warn "Plasma could not apply the Kali Global Theme automatically. Select it manually in System Settings."
+        warn "plasma-apply-lookandfeel is unavailable. Select Kali Dark in System Settings."
       fi
-    else
-      warn "Kali Global Theme was not listed by Plasma. Select '$KALI_LOOK_ID' manually in System Settings."
-    fi
-  else
-    warn "plasma-apply-lookandfeel is unavailable. Select Kali Dark in System Settings."
-  fi
+      ;;
+    gnome)
+      apply_gnome_theme
+      ;;
+    *)
+      warn "No automatic theme application is implemented for '$DESKTOP_KIND'. GTK themes and icons are installed for manual selection."
+      ;;
+  esac
 }
 
 write_kalide_prompt_config() {
@@ -478,17 +816,18 @@ ZSH
 backup_root_zshrc() {
   local root_zshrc_state="$BACKUP_DIR/root-zshrc.state" root_zshrc="/root/.zshrc" metadata
   [[ -f "$root_zshrc_state" ]] && return 0
+  [[ -n "$PRIVILEGE_CMD" ]] || { warn "sudo/doas is unavailable; skipping the optional root Zsh prompt."; return 0; }
 
   # Do not replace a root dotfile symlink: it may be managed by a separate dotfiles tool.
-  if sudo test -L "$root_zshrc"; then
+  if run_privileged test -L "$root_zshrc"; then
     warn "Root ~/.zshrc is a symlink; leaving it untouched. The red root prompt will not be installed automatically."
     printf 'skipped-symlink\n' > "$root_zshrc_state"
     return 0
   fi
 
-  if sudo test -f "$root_zshrc"; then
-    sudo cat "$root_zshrc" > "$BACKUP_DIR/root-zshrc.original"
-    metadata="$(sudo stat -c '%a:%u:%g' "$root_zshrc")"
+  if run_privileged test -f "$root_zshrc"; then
+    run_privileged cat "$root_zshrc" > "$BACKUP_DIR/root-zshrc.original"
+    metadata="$(run_privileged stat -c '%a:%u:%g' "$root_zshrc")"
     printf '%s\n' "$metadata" > "$BACKUP_DIR/root-zshrc.metadata"
     chmod 600 "$BACKUP_DIR/root-zshrc.original" "$BACKUP_DIR/root-zshrc.metadata"
     printf 'present\n' > "$root_zshrc_state"
@@ -501,33 +840,36 @@ backup_root_zshrc() {
 install_root_zsh_prompt() {
   local tmp
   backup_root_zshrc
+  [[ -n "$PRIVILEGE_CMD" ]] || return 0
+  [[ -f "$BACKUP_DIR/root-zshrc.state" ]] || return 0
   [[ "$(cat "$BACKUP_DIR/root-zshrc.state")" == "skipped-symlink" ]] && return 0
 
   tmp="$(mktemp)"
-  if sudo test -f /root/.zshrc; then
-    sudo cat /root/.zshrc > "$tmp"
+  if run_privileged test -f /root/.zshrc; then
+    run_privileged cat /root/.zshrc > "$tmp"
   fi
   write_kalide_prompt_config "$tmp" root
-  sudo install -o root -g root -m 600 "$tmp" /root/.zshrc
+  run_privileged install -o root -g root -m 600 "$tmp" /root/.zshrc
   rm -f -- "$tmp"
   ok "Installed the red two-line Zsh prompt for root in /root/.zshrc."
-  log "To open a root Zsh with this prompt, run: sudo -i zsh"
+  log "To open a root Zsh with this prompt, run: sudo -i zsh (or doas -s zsh where configured)."
 }
 
 restore_root_zshrc() {
   local state_file="$BACKUP_DIR/root-zshrc.state" state metadata mode owner group
   [[ -f "$state_file" ]] || return 0
+  [[ -n "$PRIVILEGE_CMD" ]] || { warn "sudo/doas is unavailable; root .zshrc backup remains in $BACKUP_DIR and was not restored."; return 0; }
   state="$(cat "$state_file")"
   case "$state" in
     present)
       [[ -f "$BACKUP_DIR/root-zshrc.original" ]] || { warn "Root Zsh backup is missing; leaving /root/.zshrc unchanged."; return 0; }
       metadata="$(cat "$BACKUP_DIR/root-zshrc.metadata" 2>/dev/null || printf '600:0:0')"
       IFS=: read -r mode owner group <<< "$metadata"
-      sudo install -o "$owner" -g "$group" -m "$mode" "$BACKUP_DIR/root-zshrc.original" /root/.zshrc
+      run_privileged install -o "$owner" -g "$group" -m "$mode" "$BACKUP_DIR/root-zshrc.original" /root/.zshrc
       ok "Restored the original /root/.zshrc."
       ;;
     absent)
-      sudo rm -f /root/.zshrc
+      run_privileged rm -f /root/.zshrc
       ok "Removed the root .zshrc created by KaliDE."
       ;;
     skipped-symlink)
@@ -540,38 +882,64 @@ restore_root_zshrc() {
 }
 
 install_zsh() {
-  local defaults="$CACHE_ROOT/kali-defaults" zshrc_source=""
-  command -v sudo >/dev/null 2>&1 || die "sudo is required to install Fedora's Zsh packages."
-  sudo dnf install -y zsh zsh-syntax-highlighting zsh-autosuggestions util-linux-user
+  local defaults="$CACHE_ROOT/kali-defaults" zshrc_source="" zsh_bin
+  [[ -n "$PACKAGE_MANAGER" && -n "$PRIVILEGE_CMD" ]] || detect_package_manager
+  if ! command -v zsh >/dev/null 2>&1; then
+    [[ -n "$PACKAGE_MANAGER" ]] || die "Zsh is not installed and no supported package manager was detected. Install Zsh manually, then rerun the --with-zsh step."
+    install_packages zsh
+  fi
+  if [[ -n "$PACKAGE_MANAGER" && -n "$PRIVILEGE_CMD" ]]; then
+    if ! install_packages zsh-syntax-highlighting; then
+      warn "zsh-syntax-highlighting package is unavailable on this distribution; skipping it."
+    fi
+    if ! install_packages zsh-autosuggestions; then
+      warn "zsh-autosuggestions package is unavailable on this distribution; skipping it."
+    fi
+  else
+    warn "No package manager or privilege helper is available; assuming optional Zsh plugins are installed manually."
+  fi
+
   clone_or_update "$KALI_DEFAULTS_URL" "$defaults"
   zshrc_source="$(find -L "$defaults" -type f -name '.zshrc' -print -quit)"
   [[ -n "$zshrc_source" ]] || die "Could not find the upstream Kali .zshrc in kali-defaults."
   backup_path .zshrc shell
   cp -f -- "$zshrc_source" "$HOME_DIR/.zshrc"
 
-  # Fedora package paths; source after the upstream config only when absent.
-  if ! grep -q 'zsh-autosuggestions.zsh' "$HOME_DIR/.zshrc"; then
+  # Plugin file locations differ between distributions. Source the first
+  # installed candidate for each plugin; syntax-highlighting remains last.
+  if ! grep -q 'KaliDE cross-distro Zsh plugin integration' "$HOME_DIR/.zshrc"; then
     cat >> "$HOME_DIR/.zshrc" <<'ZSH'
 
-# KaliDE: Fedora-packaged Zsh plugin integration
-[[ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] && source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
-ZSH
-  fi
-  if ! grep -q 'zsh-syntax-highlighting.zsh' "$HOME_DIR/.zshrc"; then
-    cat >> "$HOME_DIR/.zshrc" <<'ZSH'
-[[ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+# KaliDE cross-distro Zsh plugin integration
+for _kalide_plugin in \
+  /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
+  /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
+  /usr/share/zsh/site-contrib/zsh-autosuggestions.zsh; do
+  if [[ -r "$_kalide_plugin" ]]; then source "$_kalide_plugin"; break; fi
+done
+for _kalide_plugin in \
+  /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+  /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+  /usr/share/zsh/site-contrib/zsh-syntax-highlighting.zsh; do
+  if [[ -r "$_kalide_plugin" ]]; then source "$_kalide_plugin"; break; fi
+done
+unset _kalide_plugin
 ZSH
   fi
 
-  # Always set our deterministic two-line prompt after upstream Kali config.
   write_kalide_prompt_config "$HOME_DIR/.zshrc" user
   install_root_zsh_prompt
   ok "Installed Kali's upstream Zsh configuration and KaliDE's two-line colored prompt."
 
   if [[ "${SET_DEFAULT_SHELL:-0}" == "1" ]]; then
-    local zsh_bin
     zsh_bin="$(command -v zsh)"
-    chsh -s "$zsh_bin"
+    if command -v chsh >/dev/null 2>&1; then
+      chsh -s "$zsh_bin"
+    elif command -v usermod >/dev/null 2>&1; then
+      run_privileged usermod --shell "$zsh_bin" "$(id -un)"
+    else
+      die "Neither chsh nor usermod is available; cannot change the login shell."
+    fi
     ok "Login shell changed to $zsh_bin. Log out and back in to activate it."
   else
     log "Default login shell was not changed. Start Zsh with: zsh"
@@ -583,8 +951,10 @@ install_command() {
   SET_DEFAULT_SHELL=0
   NO_APPLY=0
   INSTALL_WALLPAPERS=1
+  EXPERIMENTAL=0
   while (($#)); do
     case "$1" in
+      --experimental) EXPERIMENTAL=1 ;;
       --with-zsh) with_zsh=1 ;;
       --set-default-shell) SET_DEFAULT_SHELL=1 ;;
       --no-apply) NO_APPLY=1 ;;
@@ -612,12 +982,15 @@ install_command() {
 
 $(printf '\033[1;32m[KaliDE]\033[0m') Installation step finished.
 
+Platform: $OS_PRETTY_NAME / $DESKTOP_KIND
+$(if [[ "$OS_ID" != "fedora" || "$DESKTOP_KIND" != "kde" ]]; then printf 'WARNING: this platform is experimental and has not been validated by the maintainer.\n'; fi)
 Next:
-  1. Log out and back in (or restart Plasma) if some theme parts do not refresh.
-  2. Choose a wallpaper from ~/Pictures/Kali/.
-  3. For panel translucency, see docs/PANEL-COLORIZER.md.
-  4. To return to Breeze Dark: ./kali-de.sh restore
-  5. To restore the saved pre-install config files: ./kali-de.sh restore --original
+  1. Log out and back in if GTK/GNOME theme settings do not refresh.
+  2. Choose a wallpaper from ~/Pictures/Kali/ manually.
+  3. On GNOME, enable the User Themes extension if Kali Shell CSS was found.
+  4. For panel translucency, see docs/PANEL-COLORIZER.md (Plasma only).
+  5. To restore the original appearance: ./kali-de.sh restore
+  6. To restore the saved config files: ./kali-de.sh restore --original
 SUMMARY
 }
 
@@ -699,44 +1072,55 @@ restore_command() {
   done
   [[ -d "$BACKUP_DIR" ]] || die "No KaliDE backup found. Nothing to restore."
 
+  detect_package_manager
+  detect_desktop_kind
   if ((original)); then
     log "Restoring all saved settings and managed files from the pre-install snapshot..."
     read_manifest_restore all
+    restore_gsettings
     restore_root_zshrc
     restore_login_shell
-    ok "Original pre-install files restored. No Global Theme was forced."
+    ok "Original pre-install files restored."
   else
-    log "Applying Breeze Dark and rolling back KaliDE-managed assets..."
-    apply_breeze_dark
+    log "Restoring the pre-install desktop appearance and rolling back KaliDE-managed assets..."
+    case "$DESKTOP_KIND" in
+      kde) apply_breeze_dark ;;
+      gnome) restore_gsettings ;;
+      *) restore_gsettings; log "No desktop-specific theme reset is implemented for '$DESKTOP_KIND'." ;;
+    esac
     read_manifest_restore assets
     read_manifest_restore shell
     restore_root_zshrc
     restore_login_shell
-    ok "KaliDE assets rolled back. Plasma panel layout was not reset."
+    ok "KaliDE assets rolled back. Desktop panel/dock layout was not reset."
   fi
   command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
   finish_restore
-  log "A logout/login may be needed for all Plasma components to refresh."
+  log "A logout/login may be needed for desktop components to refresh."
 }
 
 status_command() {
   printf 'KaliDE version: %s\n' "$VERSION"
+  printf 'Operating system: %s\n' "${PRETTY_NAME:-$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-unknown}")}"
+  printf 'Desktop session: %s\n' "${DESKTOP_KIND:-$(detect_desktop_kind; echo "$DESKTOP_KIND")}"
   printf 'Backup available: '
   [[ -d "$BACKUP_DIR" ]] && echo yes || echo no
-  printf 'Kali desktop theme: '
+  printf 'Kali Plasma theme: '
   if command -v kreadconfig6 >/dev/null 2>&1; then
     kreadconfig6 --file plasmarc --group Theme --key name --default '(not detected)' 2>/dev/null || true
   else
-    echo '(kreadconfig6 unavailable)'
+    echo not-applicable-or-unavailable
   fi
-  printf 'Kali Konsole profile: '
-  [[ -f "$DATA_HOME/konsole/Kali-DE.profile" ]] && echo installed || echo not-found
+  printf 'Kali GTK themes: '
+  [[ -d "$DATA_HOME/themes/Kali-Dark" || -d "$DATA_HOME/themes/Kali" ]] && echo installed || echo not-found
   printf 'Flat Remix icons: '
   [[ -d "$DATA_HOME/icons/Flat-Remix-Blue-Dark" ]] && echo installed || echo not-found
   printf 'Kali wallpapers: '
   [[ -d "$HOME_DIR/Pictures/Kali" ]] && echo copied-to-~/Pictures/Kali || echo not-found
   printf 'Kali Zsh config marker: '
   grep -q 'KaliDE two-line prompt' "$HOME_DIR/.zshrc" 2>/dev/null && echo installed || echo not-detected
+  printf 'GNOME appearance snapshot: '
+  [[ -s "$BACKUP_DIR/gnome-settings.tsv" ]] && echo saved || echo not-applicable
   printf 'Root Zsh prompt: '
   if [[ -f "$BACKUP_DIR/root-zshrc.state" ]]; then
     case "$(cat "$BACKUP_DIR/root-zshrc.state")" in present|absent) echo installed ;; skipped-symlink) echo skipped-symlink ;; *) echo unknown ;; esac

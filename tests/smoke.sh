@@ -3,6 +3,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bash -n "$ROOT/kali-de.sh"
 test ! -e "$ROOT/README.ru.md"
+grep -Fq 'Kali Linux itself is intentionally not a target platform' "$ROOT/README.md"
+! grep -Fq 'Kali GNOME metapackage' "$ROOT/README.md"
 "$ROOT/kali-de.sh" help >/dev/null
 "$ROOT/kali-de.sh" --version | grep -q '^KaliDE '
 grep -Fq 'git clone --depth 1 "$url" "$destination"' "$ROOT/kali-de.sh"
@@ -85,4 +87,124 @@ HOME="$TEST_HOME/git-home" ROOT="$ROOT" GIT_REMOTE="$GIT_REMOTE" bash -c '
   test -f "$HOME/cache/wallpapers/2026/backgrounds/new.jpg"
   test ! -e "$HOME/cache/wallpapers/2024"
 '
+# Experimental desktop detection and GNOME settings backup/restore regression.
+GNOME_HOME="$TEST_HOME/gnome-home"
+FAKE_BIN="$TEST_HOME/fake-bin"
+mkdir -p "$GNOME_HOME/.local/share/themes/adw-gtk3-blue-dark" \
+         "$GNOME_HOME/.local/share/themes/Kali/gnome-shell" \
+         "$GNOME_HOME/.local/share/icons/Flat-Remix-Blue-Dark" \
+         "$FAKE_BIN"
+printf '/* fixture */\n' > "$GNOME_HOME/.local/share/themes/Kali/gnome-shell/gnome-shell.css"
+cat > "$FAKE_BIN/gsettings" <<'GSETTINGS'
+#!/usr/bin/env bash
+set -euo pipefail
+case "${1:-}" in
+  list-schemas)
+    printf '%s\n' org.gnome.desktop.interface org.gnome.shell.extensions.user-theme
+    ;;
+  list-keys)
+    case "${2:-}" in
+      org.gnome.desktop.interface) printf '%s\n' gtk-theme icon-theme color-scheme ;;
+      org.gnome.shell.extensions.user-theme) printf '%s\n' name ;;
+    esac
+    ;;
+  writable) echo true ;;
+  get) echo "'Adwaita'" ;;
+  set) printf '%s\t%s\t%s\n' "$2" "$3" "$4" >> "$FAKE_GSETTINGS_LOG" ;;
+  *) exit 2 ;;
+esac
+GSETTINGS
+chmod +x "$FAKE_BIN/gsettings"
+HOME="$GNOME_HOME" XDG_DATA_HOME="$GNOME_HOME/.local/share" \
+XDG_STATE_HOME="$GNOME_HOME/.local/state" PATH="$FAKE_BIN:$PATH" \
+ROOT="$ROOT" FAKE_GSETTINGS_LOG="$TEST_HOME/gsettings.log" bash -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  XDG_CURRENT_DESKTOP=GNOME
+  detect_desktop_kind
+  test "$DESKTOP_KIND" = gnome
+  apply_gnome_theme
+  test -s "$BACKUP_DIR/gnome-settings.tsv"
+  grep -Fq "org.gnome.desktop.interface" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "adw-gtk3-blue-dark" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "org.gnome.shell.extensions.user-theme" "$FAKE_GSETTINGS_LOG"
+  restore_gsettings
+  grep -Fq "org.gnome.desktop.interface" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "Adwaita" "$FAKE_GSETTINGS_LOG"
+'
+
+# Build the Kali Adw GTK wrappers from fixture sources using the same relative
+# imports as the Kali package rules.
+ADW_HOME="$TEST_HOME/adw-home"
+mkdir -p "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3/gtk-3.0" \
+         "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3/gtk-4.0" \
+         "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3-dark/gtk-3.0" \
+         "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3-dark/gtk-4.0"
+printf '/* light base */\n' > "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3/gtk-3.0/gtk.css"
+printf '/* light base */\n' > "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3/gtk-4.0/gtk.css"
+printf '/* dark base */\n' > "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3-dark/gtk-3.0/gtk.css"
+printf '/* dark base */\n' > "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali/gtk/src/adw-gtk3-dark/gtk-4.0/gtk.css"
+git -C "$ADW_HOME/.cache/kali-de/sources/adw-gtk3-kali" init -q
+HOME="$ADW_HOME" XDG_DATA_HOME="$ADW_HOME/.local/share" \
+XDG_STATE_HOME="$ADW_HOME/.local/state" ROOT="$ROOT" bash -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  clone_or_update() { :; }
+  install_adw_gtk3_kali_assets
+  test -f "$DATA_HOME/themes/adw-gtk3-blue-dark/gtk-3.0/gtk.css"
+  grep -Fq "../../adw-gtk3-dark/gtk-3.0/gtk.css" "$DATA_HOME/themes/adw-gtk3-blue-dark/gtk-3.0/gtk.css"
+  grep -Fq "#2777ff" "$DATA_HOME/themes/adw-gtk3-blue-dark/gtk-4.0/gtk.css"
+'
+
+
+
+# Regression test: generic GTK/theme directory copies preserve working links
+# and skip dangling/cyclic links without failing the installation.
+TREE_HOME="$TEST_HOME/tree-home"
+mkdir -p "$TREE_HOME/source/nested" "$TREE_HOME/home"
+printf 'asset\n' > "$TREE_HOME/source/nested/base.css"
+ln -s nested/base.css "$TREE_HOME/source/valid.css"
+ln -s absent.css "$TREE_HOME/source/broken.css"
+ln -s cycle-b.css "$TREE_HOME/source/cycle-a.css"
+ln -s cycle-a.css "$TREE_HOME/source/cycle-b.css"
+HOME="$TREE_HOME/home" ROOT="$ROOT" SOURCE="$TREE_HOME/source" bash -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  copy_dir_managed "$SOURCE" .local/share/themes/Fixture
+  target="$HOME/.local/share/themes/Fixture"
+  test -f "$target/nested/base.css"
+  test -L "$target/valid.css"
+  test -e "$target/valid.css"
+  test ! -L "$target/broken.css"
+  test ! -L "$target/cycle-a.css"
+  test ! -L "$target/cycle-b.css"
+'
+
+# Regression test: doas is recognised as a privilege helper on systems that
+# do not use sudo by default (for example, some Alpine installations).
+DOAS_BIN="$TEST_HOME/doas-bin"
+mkdir -p "$DOAS_BIN"
+printf '#!/bin/sh\nexit 0\n' > "$DOAS_BIN/doas"
+chmod +x "$DOAS_BIN/doas"
+PATH="$DOAS_BIN" ROOT="$ROOT" /bin/bash --noprofile --norc -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  detect_package_manager
+  test "$PRIVILEGE_CMD" = doas
+'
+
+# Kali Linux is an upstream asset source, never an install target, even with --experimental.
+if HOME="$TEST_HOME/kali-target-home" ROOT="$ROOT" bash -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  OS_ID=kali
+  OS_PRETTY_NAME="Kali GNU/Linux"
+  EXPERIMENTAL=1
+  reject_upstream_os
+' >"$TEST_HOME/kali-target.log" 2>&1; then
+  echo "Kali target guard unexpectedly allowed installation" >&2
+  exit 1
+fi
+grep -Fq 'Kali Linux is an upstream asset source, not a KaliDE target' "$TEST_HOME/kali-target.log"
+
 printf 'KaliDE smoke tests passed\n'
