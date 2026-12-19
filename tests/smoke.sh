@@ -310,7 +310,7 @@ bash -c '
   set -euo pipefail
   source "$ROOT/kali-de.sh"
   install_konsole_assets "$KONSOLE_THEMES"
-  grep -Fxq "Opacity=0.0" "$HOME/.local/share/konsole/Kali-Dark.colorscheme"
+  grep -Fxq "Opacity=0.95" "$HOME/.local/share/konsole/Kali-Dark.colorscheme"
 '
 
 # Regression test: build Adw GTK3 from SCSS through Meson so generated CSS

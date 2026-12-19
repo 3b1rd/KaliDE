@@ -995,23 +995,23 @@ Color=195,200,210
 Color=235,238,245
 [General]
 Description=Kali DE (community fallback)
-Opacity=0.0
+Opacity=0.95
 SCHEME
     ok "Created fallback Konsole color scheme $scheme_name."
   fi
 
   # Konsole's Opacity uses 1.0 for fully opaque and 0.0 for fully transparent.
-  # Force the installed user copy to 0.0 even if upstream changes its default.
+  # Keep the installed user copy at 5% transparency (95% opacity), even if upstream changes its default.
   installed_scheme="$DATA_HOME/konsole/${scheme_name}.colorscheme"
   if [[ -f "$installed_scheme" ]]; then
     if grep -q '^Opacity=' "$installed_scheme"; then
-      sed -i -E 's/^Opacity=.*/Opacity=0.0/' "$installed_scheme"
+      sed -i -E 's/^Opacity=.*/Opacity=0.95/' "$installed_scheme"
     elif grep -q '^\[General\]$' "$installed_scheme"; then
-      sed -i '/^\[General\]$/a Opacity=0.0' "$installed_scheme"
+      sed -i '/^\[General\]$/a Opacity=0.95' "$installed_scheme"
     else
-      printf '\n[General]\nOpacity=0.0\n' >> "$installed_scheme"
+      printf '\n[General]\nOpacity=0.95\n' >> "$installed_scheme"
     fi
-    ok "Set Konsole background to fully transparent (Opacity=0.0)."
+    ok "Set Konsole background to 5% transparent (Opacity=0.95)."
   fi
 
   backup_path "$DATA_REL/konsole/Kali-DE.profile" assets

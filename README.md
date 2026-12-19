@@ -191,7 +191,7 @@ After a successful restore, the snapshot is archived as `~/.local/state/kali-de/
 ## Terminal transparency
 
 - **GNOME Console (KGX):** when the installed schema exposes `org.gnome.Console transparency`, KaliDE backs up its previous boolean value and sets it to `true`. GNOME Console does not expose a numeric opacity percentage through this key; it enables its native transparent/translucent background. KaliDE installs the `gnome-console` package on supported GNOME distributions if the schema is missing. Launch the app with `kgx`; the regular GNOME Terminal is left untouched. Stock Debian GNOME Terminal does not provide the same native profile transparency setting, so KaliDE does not pretend that setting KGX's key configures GNOME Terminal.
-- **Konsole:** KaliDE sets `Opacity=0.0` in the installed user color-scheme copy. In Konsole this means fully transparent, rather than a nearly opaque value. The color scheme remains user-local and is restored by KaliDE's rollback.
+- **Konsole:** KaliDE sets `Opacity=0.95` in the installed user color-scheme copy, which means 95% opaque (5% transparent). The color scheme remains user-local and is restored by KaliDE's rollback.
 
 ## Panel transparency
 
