@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # KaliDE — Kali-inspired desktop customization for Linux.
-# Tested baseline: Fedora KDE Plasma 6. Other platforms require --experimental.
+# Maintainer-tested: Fedora KDE Plasma 6; Debian 13 GNOME 48. Other combinations require --experimental.
 set -Eeuo pipefail
 IFS=$'\n\t'
 
 # Keep this internal id stable: existing installs store rollback snapshots and caches under it.
 APP="kali-de"
 BRAND="KaliDE"
-VERSION="1.1.1"
+VERSION="1.1.5"
 HOME_DIR="${HOME:?HOME is not set}"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/$APP"
 BACKUP_DIR="$STATE_ROOT/backup"
@@ -28,12 +28,15 @@ FLAT_REMIX_URL="https://github.com/daniruiz/flat-remix.git"
 KALI_LOOK_ID="org.kali.kalidark.desktop"
 BREEZE_DARK_ID="org.kde.breezedark.desktop"
 BREEZE_LIGHT_ID="org.kde.breeze.desktop"
+DASH_TO_DOCK_UUID="dash-to-dock@micxgx.gmail.com"
+DASH_TO_DOCK_SCHEMA="org.gnome.shell.extensions.dash-to-dock"
 
-# Runtime platform data. Fedora KDE remains the tested baseline; all other
-# distributions and non-KDE desktops require the explicit --experimental flag.
+# Runtime platform data. Fedora KDE Plasma 6 and Debian 13 GNOME 48 are tested.
+# Other distributions/desktop combinations require the explicit --experimental flag.
 OS_ID="unknown"
 OS_LIKE=""
 OS_PRETTY_NAME="unknown Linux"
+OS_VERSION_ID=""
 PACKAGE_MANAGER=""
 PRIVILEGE_CMD=""
 DESKTOP_KIND="unknown"
@@ -49,11 +52,12 @@ usage() {
   cat <<USAGE
 KaliDE $VERSION — Kali-inspired desktop customization for Linux
 
-Tested baseline:
+Maintainer-tested combinations:
   Fedora Linux + KDE Plasma 6
+  Debian GNU/Linux 13 (Trixie) + GNOME 48
 
 Experimental (not yet validated by the maintainer):
-  GNOME on Fedora and other Linux distributions with KDE/GNOME/GTK desktops.
+  Fedora GNOME and other Linux distributions / desktop combinations.
   Package managers detected: DNF, APT, Pacman, Zypper and APK.
 
 Usage:
@@ -63,7 +67,7 @@ Usage:
   ./kali-de.sh help
 
 Install options:
-  --experimental       Allow non-Fedora systems and non-KDE desktop sessions (UNTESTED).
+  --experimental       Allow target OS/desktop combinations not listed as maintainer-tested.
   --with-zsh           Install Zsh + available plugins, Kali's .zshrc and the two-line prompt.
   --set-default-shell  Also make Zsh the login shell (requires --with-zsh).
   --no-apply           Copy assets but do not apply desktop appearance settings.
@@ -74,13 +78,14 @@ Restore:
   restore --original   Also restore saved desktop configuration files exactly.
 
 Notes:
-  * Fedora KDE is the only tested platform. Fedora GNOME and other target distributions are experimental.
+  * Fedora KDE Plasma 6 and Debian 13 GNOME 48 are maintainer-tested. Other target combinations are experimental.
   * Kali Linux itself is intentionally not a target; Kali repositories are used only as upstream asset sources.
   * Theme assets are installed in the current user's home directory; no Kali repositories are added to the host.
   * KDE gets Plasma/Global Theme and Konsole integration. GNOME gets GTK/icon and optional Shell theme integration.
   * Other desktops receive GTK/icon/wallpaper assets only; desktop-specific layout is not changed.
-  * GNOME Shell styling requires the User Themes extension to be installed and enabled separately.
-  * The script does not reset or rearrange panels/docks.
+  * GNOME installs and enables Dash to Dock where a distribution package is available, then applies a translucent dock style.
+  * GNOME Console transparency is enabled when its GSettings schema exposes the transparency key.
+  * The script does not reset or rearrange KDE panels/docks.
   * Wallpapers are copied to ~/Pictures/Kali; choose one manually. Normal restore keeps this archive.
   * Panel Colorizer is optional and documented in docs/PANEL-COLORIZER.md.
   * Root gets a red prompt in /root/.zshrc (backed up and restored); root's login shell is not changed.
@@ -136,6 +141,7 @@ load_os_release() {
   OS_ID="${ID:-unknown}"
   OS_LIKE="${ID_LIKE:-}"
   OS_PRETTY_NAME="${PRETTY_NAME:-$OS_ID}"
+  OS_VERSION_ID="${VERSION_ID:-}"
 }
 
 reject_upstream_os() {
@@ -178,6 +184,21 @@ install_packages() {
   esac
 }
 
+is_tested_platform() {
+  case "$OS_ID:$DESKTOP_KIND" in
+    fedora:kde)
+      return 0
+      ;;
+    debian:gnome)
+      [[ "${OS_VERSION_ID%%.*}" == "13" ]]
+      return
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
 require_user_session() {
   [[ "${EUID:-$(id -u)}" -ne 0 ]] || die "Do not run this script as root. Run it as your desktop user."
   [[ "$(uname -s)" == "Linux" ]] || die "KaliDE currently supports Linux systems only."
@@ -186,13 +207,17 @@ require_user_session() {
   detect_package_manager
   detect_desktop_kind
 
-  if [[ "$OS_ID" != "fedora" || "$DESKTOP_KIND" != "kde" ]]; then
-    if ((EXPERIMENTAL == 0)); then
-      die "Detected $OS_PRETTY_NAME / $DESKTOP_KIND. Fedora KDE is the tested baseline. Re-run with --experimental to continue at your own risk."
+  if is_tested_platform; then
+    if [[ "$OS_ID" == "debian" ]]; then
+      log "Detected maintainer-tested combination: Debian 13 GNOME 48."
+    else
+      log "Detected maintainer-tested combination: $OS_PRETTY_NAME / KDE Plasma."
     fi
-    warn "UNTESTED PLATFORM: $OS_PRETTY_NAME / $DESKTOP_KIND. Fedora KDE is the only maintainer-tested combination."
   else
-    log "Detected tested baseline: $OS_PRETTY_NAME / KDE Plasma."
+    if ((EXPERIMENTAL == 0)); then
+      die "Detected $OS_PRETTY_NAME / $DESKTOP_KIND. Tested combinations: Fedora KDE Plasma 6 and Debian 13 GNOME 48. Re-run with --experimental to continue at your own risk."
+    fi
+    warn "UNTESTED PLATFORM: $OS_PRETTY_NAME / $DESKTOP_KIND. Tested combinations: Fedora KDE Plasma 6 and Debian 13 GNOME 48."
   fi
 
   if [[ -z "$PACKAGE_MANAGER" ]]; then
@@ -449,7 +474,8 @@ install_kali_assets() {
       ;;
     gnome)
       install_adw_gtk3_kali_assets
-      log "GNOME detected: installed Kali GTK, Adw GTK3 and icon assets; GNOME settings will be applied separately."
+      install_gnome_dash_to_dock
+      log "GNOME detected: installed Kali GTK, Adw GTK3, icon and Dash to Dock assets; GNOME settings will be applied separately."
       ;;
     *)
       warn "Desktop '$DESKTOP_KIND' is in experimental GTK-only mode: copied assets are available for manual selection; panel/dock and shell settings are not changed."
@@ -457,78 +483,211 @@ install_kali_assets() {
   esac
 }
 
-install_adw_gtk3_kali_assets() {
-  local repo="$CACHE_ROOT/adw-gtk3-kali" source_root="" source name target rel version
-  clone_or_update "$KALI_ADW_GTK3_URL" "$repo"
+install_gnome_dash_to_dock() {
+  local package="" extension_list="" extension_dir="/usr/share/gnome-shell/extensions/$DASH_TO_DOCK_UUID"
+  local user_extension_dir="$DATA_HOME/gnome-shell/extensions/$DASH_TO_DOCK_UUID"
 
-  # The Kali package tracks upstream theme sources as a submodule in current
-  # revisions. Initialise it when present; continue with package-staged assets
-  # if the submodule cannot be fetched.
-  git -C "$repo" submodule update --init --depth 1 --recursive || \
-    warn "Could not initialise the adw-gtk3-kali source submodule; checking for already-present theme files."
+  if [[ "${NO_APPLY:-0}" == "1" ]]; then
+    log "Skipping Dash to Dock installation/configuration (--no-apply)."
+    return 0
+  fi
 
-  if [[ -d "$repo/gtk/src/adw-gtk3" && -d "$repo/gtk/src/adw-gtk3-dark" ]]; then
-    source_root="$repo/gtk/src"
-    for name in adw-gtk3 adw-gtk3-dark; do
-      copy_dir_managed "$source_root/$name" "$DATA_REL/themes/$name"
-    done
+  case "${OS_ID,,}" in
+    debian|ubuntu|linuxmint|pop)
+      package="gnome-shell-extension-dashtodock"
+      ;;
+    fedora)
+      package="gnome-shell-extension-dash-to-dock"
+      ;;
+    arch|manjaro|endeavouros)
+      package="gnome-shell-extension-dash-to-dock"
+      ;;
+    opensuse*|opensuse-tumbleweed|opensuse-leap)
+      package="gnome-shell-extension-dash-to-dock"
+      ;;
+    *)
+      warn "No known Dash to Dock package name for '$OS_ID'; install the extension manually from GNOME Extensions."
+      return 0
+      ;;
+  esac
 
-    # Recreate Kali's blue accent wrappers from the upstream package rules.
-    # The GTK3/GTK4 CSS itself remains upstream; these small files only select
-    # the blue accent color used by Kali's default GNOME theme.
-    for name in adw-gtk3-blue adw-gtk3-blue-dark; do
-      rel="$DATA_REL/themes/$name"
-      backup_path "$rel" assets
-      target="$HOME_DIR/$rel"
-      rm -rf -- "$target"
-      mkdir -p "$target"
-      cat > "$target/index.theme" <<THEME
+  # Do not rely exclusively on `gnome-extensions list`: newly installed
+  # system-wide extensions may not appear in the running shell until it reloads.
+  if [[ ! -f "$extension_dir/metadata.json" && ! -f "$user_extension_dir/metadata.json" ]]; then
+    if [[ -z "$PRIVILEGE_CMD" ]]; then
+      warn "Dash to Dock is not installed and neither sudo nor doas is available. Install '$package' manually."
+      return 0
+    fi
+    log "Installing Dash to Dock package '$package'..."
+    if ! install_packages "$package"; then
+      warn "Could not install '$package'. GNOME theme assets are still installed; Dash to Dock can be installed manually."
+      return 0
+    fi
+  fi
+
+  if [[ ! -f "$extension_dir/metadata.json" && ! -f "$user_extension_dir/metadata.json" ]]; then
+    # Some packaging/session combinations expose the extension via gnome-extensions
+    # before the conventional directory check; use that as an additional signal.
+    if command -v gnome-extensions >/dev/null 2>&1; then
+      extension_list="$(gnome-extensions list 2>/dev/null || true)"
+    fi
+    if ! grep -Fxq "$DASH_TO_DOCK_UUID" <<< "$extension_list"; then
+      warn "Dash to Dock package was requested, but its metadata was not found. Check whether '$package' installed successfully, then log out and back in."
+      return 0
+    fi
+  fi
+
+  backup_gsettings_key org.gnome.shell enabled-extensions
+  if command -v gnome-extensions >/dev/null 2>&1; then
+    if gnome-extensions enable "$DASH_TO_DOCK_UUID"; then
+      ok "Dash to Dock is enabled (or was already enabled)."
+    else
+      warn "GNOME Shell did not enable Dash to Dock in the current session. The settings below will still be prepared; log out and back in, then run: gnome-extensions enable $DASH_TO_DOCK_UUID"
+    fi
+  else
+    warn "gnome-extensions CLI is unavailable; Dash to Dock is installed but must be enabled from the Extensions app."
+  fi
+
+  # Configure the schema even if the shell needs a session restart before the
+  # extension becomes active. This also avoids silently leaving Debian's default 0.8.
+  if gsettings_key_available "$DASH_TO_DOCK_SCHEMA" background-opacity; then
+    set_gsettings_managed "$DASH_TO_DOCK_SCHEMA" dock-position "'BOTTOM'"
+    set_gsettings_managed "$DASH_TO_DOCK_SCHEMA" transparency-mode "'FIXED'"
+    set_gsettings_managed "$DASH_TO_DOCK_SCHEMA" background-opacity "0.72"
+    set_gsettings_managed "$DASH_TO_DOCK_SCHEMA" custom-background-color "true"
+    set_gsettings_managed "$DASH_TO_DOCK_SCHEMA" background-color "'#151923'"
+    ok "Configured Dash to Dock with a fixed, translucent Kali-style background (72% opacity)."
+  else
+    warn "Dash to Dock's GSettings schema is not available yet; log out and back in after package installation, then rerun KaliDE."
+  fi
+}
+
+ensure_adw_build_tools() {
+  local missing=()
+  command -v meson >/dev/null 2>&1 || missing+=(meson)
+  command -v sassc >/dev/null 2>&1 || missing+=(sassc)
+  command -v ninja >/dev/null 2>&1 || missing+=(ninja)
+  ((${#missing[@]} == 0)) && return 0
+
+  if [[ -z "$PACKAGE_MANAGER" || -z "$PRIVILEGE_CMD" ]]; then
+    warn "Adw GTK3 needs Meson, sassc and Ninja to compile its CSS. Install them manually; retaining the Kali GTK fallback."
+    return 1
+  fi
+
+  log "Installing Adw GTK3 build tools: ${missing[*]}"
+  case "$PACKAGE_MANAGER" in
+    dnf|apt-get) install_packages meson sassc ninja-build || return 1 ;;
+    pacman|zypper|apk) install_packages meson sassc ninja || return 1 ;;
+    *) warn "No package mapping for Adw GTK3 build tools; retaining the Kali GTK fallback."; return 1 ;;
+  esac
+
+  command -v meson >/dev/null 2>&1 &&
+    command -v sassc >/dev/null 2>&1 &&
+    command -v ninja >/dev/null 2>&1
+}
+
+create_adw_blue_variants() {
+  local name rel target version
+  for name in adw-gtk3-blue adw-gtk3-blue-dark; do
+    rel="$DATA_REL/themes/$name"
+    backup_path "$rel" assets
+    target="$HOME_DIR/$rel"
+    rm -rf -- "$target"
+    mkdir -p "$target"
+    cat > "$target/index.theme" <<THEME
 [Desktop Entry]
 Type=X-GNOME-Metatheme
 Name=$name
 Comment=Kali blue accent variant of Adw GTK3
 THEME
-      for version in 3 4; do
-        [[ -d "$DATA_HOME/themes/adw-gtk3/gtk-$version.0" ]] || continue
-        mkdir -p "$target/gtk-$version.0"
-        if [[ "$name" == "adw-gtk3-blue" ]]; then
-          cat > "$target/gtk-$version.0/gtk.css" <<CSS
+    for version in 3 4; do
+      [[ -d "$DATA_HOME/themes/adw-gtk3/gtk-$version.0" ]] || continue
+      mkdir -p "$target/gtk-$version.0"
+      if [[ "$name" == "adw-gtk3-blue" ]]; then
+        cat > "$target/gtk-$version.0/gtk.css" <<CSS
 @import "../../adw-gtk3/gtk-$version.0/gtk.css";
 @define-color accent_bg_color #2777ff;
 CSS
-          if [[ -d "$DATA_HOME/themes/adw-gtk3-dark/gtk-$version.0" ]]; then
-            cat > "$target/gtk-$version.0/gtk-dark.css" <<CSS
+        if [[ -f "$DATA_HOME/themes/adw-gtk3-dark/gtk-$version.0/gtk.css" ]]; then
+          cat > "$target/gtk-$version.0/gtk-dark.css" <<CSS
 @import "../../adw-gtk3-dark/gtk-$version.0/gtk.css";
 @define-color accent_bg_color #2777ff;
 CSS
-          fi
-        else
-          cat > "$target/gtk-$version.0/gtk.css" <<CSS
-@import "../../adw-gtk3-dark/gtk-$version.0/gtk.css";
-@define-color accent_bg_color #2777ff;
-CSS
-          cp -f "$target/gtk-$version.0/gtk.css" "$target/gtk-$version.0/gtk-dark.css"
         fi
-      done
-      ok "Installed $name"
+      else
+        cat > "$target/gtk-$version.0/gtk.css" <<CSS
+@import "../../adw-gtk3-dark/gtk-$version.0/gtk.css";
+@define-color accent_bg_color #2777ff;
+CSS
+        cp -f "$target/gtk-$version.0/gtk.css" "$target/gtk-$version.0/gtk-dark.css"
+      fi
     done
+    ok "Installed $name"
+  done
+}
+
+install_adw_gtk3_kali_assets() {
+  local repo="$CACHE_ROOT/adw-gtk3-kali" build_dir stage_dir theme_root name
+  clone_or_update "$KALI_ADW_GTK3_URL" "$repo"
+
+  # The upstream theme is SCSS source, not a directly installable theme tree.
+  # Kali's Debian package builds it with Meson + sassc; mirror that process into
+  # a temporary DESTDIR so the generated gtk.css and libadwaita.css are present.
+  git -C "$repo" submodule update --init --depth 1 --recursive || \
+    warn "Could not initialise the adw-gtk3-kali source submodule; checking staged theme files."
+
+  if [[ -d "$repo/gtk/src/adw-gtk3" && -d "$repo/gtk/src/adw-gtk3-dark" && -f "$repo/meson.build" ]]; then
+    if ! ensure_adw_build_tools; then
+      warn "Skipping Adw GTK3 compilation. Kali GTK themes and icons remain available."
+      return 0
+    fi
+
+    build_dir="$(mktemp -d "$CACHE_ROOT/adw-build.XXXXXX")"
+    stage_dir="$(mktemp -d "$CACHE_ROOT/adw-stage.XXXXXX")"
+    if ! meson setup "$build_dir" "$repo" --prefix=/usr; then
+      warn "Meson could not configure Kali's Adw GTK3 source; retaining the Kali GTK fallback."
+      rm -rf -- "$build_dir" "$stage_dir"
+      return 0
+    fi
+    if ! DESTDIR="$stage_dir" meson install -C "$build_dir"; then
+      warn "Meson could not compile/install Kali's Adw GTK3 source; retaining the Kali GTK fallback."
+      rm -rf -- "$build_dir" "$stage_dir"
+      return 0
+    fi
+
+    theme_root="$stage_dir/usr/share/themes"
+    for name in adw-gtk3 adw-gtk3-dark; do
+      if [[ -f "$theme_root/$name/gtk-3.0/libadwaita.css" && \
+            -f "$theme_root/$name/gtk-3.0/gtk.css" && \
+            -f "$theme_root/$name/gtk-3.0/gtk-dark.css" ]]; then
+        copy_dir_managed "$theme_root/$name" "$DATA_REL/themes/$name"
+      else
+        warn "Compiled Adw GTK3 theme '$name' is incomplete (missing generated CSS); it will not be selected."
+        rm -rf -- "$build_dir" "$stage_dir"
+        return 0
+      fi
+    done
+
+    rm -rf -- "$build_dir" "$stage_dir"
+    create_adw_blue_variants
+    ok "Built Kali Adw GTK3 themes with Meson/sassc; generated CSS and libadwaita assets are present."
     return 0
   fi
 
-  # Some packaging revisions may include ready-to-install theme directories.
-  for source in "$repo/debian/adw-gtk3-kali/usr/share/themes" "$repo/usr/share/themes"; do
-    [[ -d "$source" ]] || continue
-    source_root="$source"
-    break
+  # Accept prebuilt package-staged assets only when the generated CSS is complete.
+  for theme_root in "$repo/debian/adw-gtk3-kali/usr/share/themes" "$repo/usr/share/themes"; do
+    [[ -d "$theme_root" ]] || continue
+    if [[ -f "$theme_root/adw-gtk3-dark/gtk-3.0/libadwaita.css" && \
+          -f "$theme_root/adw-gtk3/gtk-3.0/libadwaita.css" ]]; then
+      for name in adw-gtk3 adw-gtk3-dark; do
+        copy_dir_managed "$theme_root/$name" "$DATA_REL/themes/$name"
+      done
+      create_adw_blue_variants
+      return 0
+    fi
   done
-  if [[ -n "$source_root" ]]; then
-    while IFS= read -r -d '' source; do
-      name="$(basename "$source")"
-      copy_dir_managed "$source" "$DATA_REL/themes/$name"
-    done < <(find -L "$source_root" -mindepth 1 -maxdepth 1 -type d -name 'adw-gtk3*' -print0)
-  else
-    warn "Could not locate Adw GTK3 theme sources in the current adw-gtk3-kali checkout. GNOME will use the Kali GTK theme assets available from kali-themes instead."
-  fi
+
+  warn "Could not build or locate complete Adw GTK3 theme assets. Using the Kali GTK theme fallback instead."
 }
 
 # Back up individual GNOME settings as GVariant text encoded in base64. This is
@@ -565,6 +724,128 @@ set_gsettings_managed() {
   fi
 }
 
+configure_gnome_terminal_transparency() {
+  local package="" installed=0
+
+  # GNOME Terminal and GNOME Console (KGX) are different applications. Debian's
+  # stock GNOME Terminal does not expose KGX's boolean transparency key. Install
+  # GNOME Console on supported GNOME targets so KaliDE has a terminal with the
+  # native transparency switch, while leaving the user's existing terminal intact.
+  if ! gsettings_key_available org.gnome.Console transparency; then
+    case "${OS_ID,,}" in
+      debian|ubuntu|linuxmint|pop|fedora|arch|manjaro|endeavouros|opensuse*|opensuse-tumbleweed|opensuse-leap)
+        package="gnome-console"
+        ;;
+      *)
+        warn "GNOME Console is not installed and no package mapping is known for '$OS_ID'; transparency cannot be configured automatically."
+        return 0
+        ;;
+    esac
+
+    if [[ -n "$PRIVILEGE_CMD" ]]; then
+      log "Installing GNOME Console (KGX) to provide native terminal transparency..."
+      if install_packages "$package"; then
+        installed=1
+      else
+        warn "Could not install GNOME Console. Existing GNOME Terminal is unchanged and does not expose KGX's transparency setting."
+      fi
+    else
+      warn "GNOME Console (KGX) is not installed; install '$package' to use the native transparency setting."
+    fi
+  fi
+
+  if gsettings_key_available org.gnome.Console transparency; then
+    set_gsettings_managed org.gnome.Console transparency "true"
+    if ((installed)); then
+      ok "Installed GNOME Console (KGX) and enabled its native transparency. Launch it with: kgx"
+    else
+      ok "Enabled GNOME Console (KGX) native transparency. Launch it with: kgx"
+    fi
+  else
+    warn "The org.gnome.Console transparency setting is still unavailable. On Debian, verify that package 'gnome-console' is installed; GNOME Terminal does not use this schema."
+  fi
+}
+
+ensure_gnome_extension_enabled() {
+  local uuid="$1" current extension variant found=0
+  local -a extensions=()
+
+  gsettings_key_available org.gnome.shell enabled-extensions || {
+    warn "GNOME enabled-extensions setting is unavailable; '$uuid' cannot be queued for activation."
+    return 1
+  }
+
+  backup_gsettings_key org.gnome.shell enabled-extensions
+  current="$(gsettings get org.gnome.shell enabled-extensions 2>/dev/null || printf '[]')"
+  while IFS= read -r extension; do
+    [[ -n "$extension" ]] && extensions+=("$extension")
+  done < <(printf '%s\n' "$current" | awk -F "'" '{ for (i=2; i<=NF; i+=2) if ($i != "") print $i }')
+
+  for extension in "${extensions[@]}"; do
+    [[ "$extension" == "$uuid" ]] && found=1
+  done
+  if ((found == 0)); then
+    extensions+=("$uuid")
+  fi
+
+  variant="["
+  for extension in "${extensions[@]}"; do
+    # GNOME extension UUIDs use this safe character set; do not emit arbitrary
+    # shell/GVariant text from an existing setting.
+    [[ "$extension" =~ ^[A-Za-z0-9._@+-]+$ ]] || continue
+    variant+="'$extension', "
+  done
+  variant="${variant%, }]"
+  [[ "$variant" == "[]" ]] && variant="['$uuid']"
+
+  if gsettings set org.gnome.shell enabled-extensions "$variant"; then
+    ok "Queued GNOME extension '$uuid' in enabled-extensions (existing extensions preserved)."
+  else
+    warn "Could not add '$uuid' to GNOME's enabled-extensions setting."
+    return 1
+  fi
+
+  if command -v gnome-extensions >/dev/null 2>&1; then
+    if gnome-extensions enable "$uuid" >/dev/null 2>&1; then
+      ok "Enabled GNOME extension '$uuid' in the current session."
+    else
+      log "GNOME Shell has not refreshed its extension registry yet; '$uuid' is queued and will be enabled automatically at the next login."
+    fi
+  else
+    log "gnome-extensions CLI is unavailable; '$uuid' is queued for automatic activation at the next GNOME login."
+  fi
+}
+
+install_gnome_user_theme_extension() {
+  local package="" uuid="user-theme@gnome-shell-extensions.gcampax.github.com"
+
+  # Debian Trixie and Fedora ship this extension as a dedicated subpackage.
+  # If its schema is already present, skip installation. apply_gnome_theme()
+  # persists the UUID and attempts activation after selecting the shell theme.
+  if ! gsettings_key_available org.gnome.shell.extensions.user-theme name; then
+    case "$OS_ID:$PACKAGE_MANAGER" in
+      debian:apt-get|fedora:dnf) package="gnome-shell-extension-user-theme" ;;
+      *)
+        warn "GNOME User Themes extension is missing. Install the distribution's user-theme GNOME Shell extension manually."
+        return 1
+        ;;
+    esac
+
+    if [[ -z "$PRIVILEGE_CMD" ]]; then
+      warn "Cannot install GNOME User Themes without sudo/doas; the GNOME Shell theme remains unapplied."
+      return 1
+    fi
+
+    log "Installing GNOME User Themes extension ($package)..."
+    install_packages "$package" || {
+      warn "Could not install GNOME User Themes ($package); GTK styling remains available."
+      return 1
+    }
+  fi
+
+  gsettings_key_available org.gnome.shell.extensions.user-theme name
+}
+
 apply_gnome_theme() {
   local gtk_theme="" shell_css="" shell_root="" shell_theme="" user_theme_uuid="user-theme@gnome-shell-extensions.gcampax.github.com"
 
@@ -593,23 +874,42 @@ apply_gnome_theme() {
 
   # Kali's GNOME Shell theme is shipped as a gnome-shell/ subtree under a theme
   # root in some kali-themes revisions. Do not invent a name if no CSS is found.
-  shell_css="$(find "$DATA_HOME/themes" -type f -path '*/gnome-shell/gnome-shell.css' -print -quit 2>/dev/null || true)"
+  # Prefer a dark Kali Shell theme when the desktop has been set to prefer-dark.
+  for shell_theme in Kali-Dark Kali; do
+    if [[ -f "$DATA_HOME/themes/$shell_theme/gnome-shell/gnome-shell.css" ]]; then
+      shell_css="$DATA_HOME/themes/$shell_theme/gnome-shell/gnome-shell.css"
+      break
+    fi
+  done
+  if [[ -z "$shell_css" ]]; then
+    shell_css="$(find "$DATA_HOME/themes" -type f -path '*/gnome-shell/gnome-shell.css' -print -quit 2>/dev/null || true)"
+  fi
   if [[ -n "$shell_css" ]]; then
     shell_root="$(dirname "$(dirname "$shell_css")")"
     shell_theme="$(basename "$shell_root")"
+    if ! gsettings_key_available org.gnome.shell.extensions.user-theme name; then
+      install_gnome_user_theme_extension || true
+    fi
     if gsettings_key_available org.gnome.shell.extensions.user-theme name; then
       set_gsettings_managed org.gnome.shell.extensions.user-theme name "'$shell_theme'"
-      if command -v gnome-extensions >/dev/null 2>&1 && ! gnome-extensions list --enabled 2>/dev/null | grep -Fxq "$user_theme_uuid"; then
-        warn "Kali Shell CSS was found, but the User Themes extension is not enabled. Enable '$user_theme_uuid' in Extensions to use it."
-      fi
+      # Persist the UUID and try immediate activation. If GNOME Shell has not
+      # indexed a just-installed system extension yet, the UUID remains enabled
+      # in GSettings and will activate automatically at the next login.
+      ensure_gnome_extension_enabled "$user_theme_uuid" || true
     else
-      warn "Kali Shell CSS was found ('$shell_theme'), but the GNOME User Themes extension/schema is unavailable. GTK styling is still applied."
+      # A just-installed package may not have registered its schema yet; still
+      # queue it if the extension files exist so GNOME can load it next login.
+      if [[ -f "/usr/share/gnome-shell/extensions/$user_theme_uuid/metadata.json" ||             -f "$DATA_HOME/gnome-shell/extensions/$user_theme_uuid/metadata.json" ]]; then
+        ensure_gnome_extension_enabled "$user_theme_uuid" || true
+      fi
+      warn "Kali Shell CSS was found ('$shell_theme'), but GNOME User Themes schema is still unavailable. GTK styling is still applied."
     fi
   else
     warn "No gnome-shell/gnome-shell.css was found in the current Kali theme checkout; GNOME Shell will keep its current shell theme."
   fi
 
-  log "GNOME theme settings applied where supported. Wallpaper and GNOME Shell extensions are not changed automatically."
+  configure_gnome_terminal_transparency
+  log "GNOME theme settings applied where supported. Dash to Dock and GNOME Console integration were attempted."
 }
 
 restore_gsettings() {
@@ -628,7 +928,7 @@ restore_gsettings() {
 }
 
 install_konsole_assets() {
-  local themes="$1" source scheme_source="" scheme_name="Kali-DE" profile="$DATA_HOME/konsole/Kali-DE.profile"
+  local themes="$1" source scheme_source="" scheme_name="Kali-DE" profile="$DATA_HOME/konsole/Kali-DE.profile" installed_scheme
   mkdir -p "$DATA_HOME/konsole"
 
   # Find a Kali color scheme even when the repository stores it through symlinks.
@@ -695,9 +995,23 @@ Color=195,200,210
 Color=235,238,245
 [General]
 Description=Kali DE (community fallback)
-Opacity=1
+Opacity=0.0
 SCHEME
     ok "Created fallback Konsole color scheme $scheme_name."
+  fi
+
+  # Konsole's Opacity uses 1.0 for fully opaque and 0.0 for fully transparent.
+  # Force the installed user copy to 0.0 even if upstream changes its default.
+  installed_scheme="$DATA_HOME/konsole/${scheme_name}.colorscheme"
+  if [[ -f "$installed_scheme" ]]; then
+    if grep -q '^Opacity=' "$installed_scheme"; then
+      sed -i -E 's/^Opacity=.*/Opacity=0.0/' "$installed_scheme"
+    elif grep -q '^\[General\]$' "$installed_scheme"; then
+      sed -i '/^\[General\]$/a Opacity=0.0' "$installed_scheme"
+    else
+      printf '\n[General]\nOpacity=0.0\n' >> "$installed_scheme"
+    fi
+    ok "Set Konsole background to fully transparent (Opacity=0.0)."
   fi
 
   backup_path "$DATA_REL/konsole/Kali-DE.profile" assets
@@ -983,14 +1297,15 @@ install_command() {
 $(printf '\033[1;32m[KaliDE]\033[0m') Installation step finished.
 
 Platform: $OS_PRETTY_NAME / $DESKTOP_KIND
-$(if [[ "$OS_ID" != "fedora" || "$DESKTOP_KIND" != "kde" ]]; then printf 'WARNING: this platform is experimental and has not been validated by the maintainer.\n'; fi)
+$(if ! is_tested_platform; then printf 'WARNING: this platform is experimental and has not been validated by the maintainer.\n'; fi)
 Next:
   1. Log out and back in if GTK/GNOME theme settings do not refresh.
   2. Choose a wallpaper from ~/Pictures/Kali/ manually.
-  3. On GNOME, enable the User Themes extension if Kali Shell CSS was found.
-  4. For panel translucency, see docs/PANEL-COLORIZER.md (Plasma only).
-  5. To restore the original appearance: ./kali-de.sh restore
-  6. To restore the saved config files: ./kali-de.sh restore --original
+  3. On GNOME, launch GNOME Console with `kgx` to use its native transparency; log out and back in if Dash to Dock was installed during this session.
+  4. On GNOME, a newly installed Shell extension is queued for automatic activation at next login; no manual enable command is needed.
+  5. For Plasma panel translucency, see docs/PANEL-COLORIZER.md.
+  6. To restore the original appearance: ./kali-de.sh restore
+  7. To restore the saved config files: ./kali-de.sh restore --original
 SUMMARY
 }
 

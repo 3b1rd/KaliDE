@@ -6,30 +6,34 @@
 
 **Maintainer:** [3b1rd](https://github.com/3b1rd)
 
-**Version 1.1.1 — experimental GNOME and cross-distribution support.**
+**Version 1.1.5 — tested on Fedora KDE Plasma 6 and Debian 13 GNOME 48.**
 
 ## Platform support
 
 | Platform | Status | What KaliDE configures |
 |---|---|---|
-| Fedora + KDE Plasma 6 | **Tested baseline** | Plasma themes, Global Theme, colors, GTK themes, icons, wallpapers, Konsole and optional Zsh |
-| Fedora + GNOME | **Experimental / untested** | Kali GTK themes, Kali Adw GTK3 blue-dark variant, icons, optional GNOME Shell theme via User Themes extension, wallpapers and optional Zsh |
-| Debian / Ubuntu + KDE or GNOME | **Experimental / untested** | Same desktop-specific path where the required tools and schemas exist |
+| Fedora + KDE Plasma 6 | **Tested** | Plasma themes, Global Theme, colors, GTK themes, icons, wallpapers, Konsole and optional Zsh |
+| Debian 13 (Trixie) + GNOME 48 | **Tested** | Kali GTK/Adw GTK3 themes, icons, Dash to Dock, GNOME Console transparency, GNOME User Themes / Kali-Dark Shell theme, wallpapers and optional Zsh |
+| Fedora + GNOME | **Experimental / untested** | GNOME styling path is implemented, but this distribution/desktop combination has not been validated |
+| Debian versions other than 13, or Debian + KDE | **Experimental / untested** | Desktop-specific path is implemented, but not validated on these combinations |
+| Ubuntu and derivatives + KDE or GNOME | **Experimental / untested** | Same desktop-specific path where the required packages and schemas exist |
 | Arch / Manjaro / EndeavourOS + KDE or GNOME | **Experimental / untested** | Same desktop-specific path where the required tools and schemas exist |
 | openSUSE + KDE or GNOME | **Experimental / untested** | Same desktop-specific path where the required tools and schemas exist |
 | Alpine and other Linux distributions | **Experimental / untested** | Supported only when KaliDE's required commands are already present and/or a supported package manager is detected |
 | XFCE, Cinnamon, MATE, LXQt and other desktops | **Experimental / GTK-only** | Copies GTK themes, icons and wallpapers; desktop-specific panel, dock and shell settings remain manual |
 
-Fedora KDE Plasma 6 is the only maintainer-tested combination. Use `--experimental` for every other target distribution or desktop session. Experimental means that KaliDE will attempt the relevant user-level setup; it does not mean that every desktop version or upstream asset combination has been validated.
+Fedora KDE Plasma 6 and Debian 13 (Trixie) GNOME 48 are the maintainer-tested combinations. Use `--experimental` for every other target distribution/desktop combination. Experimental means that KaliDE will attempt the relevant user-level setup; it does not mean that every desktop version or upstream asset combination has been validated.
 
-**Kali Linux itself is intentionally not a target platform.** KaliDE is for bringing Kali's desktop appearance to other Linux distributions. It downloads selected theme assets from Kali's repositories; it does not install Kali or its desktop metapackages. For GNOME, KaliDE can additionally use the upstream `adw-gtk3-kali` theme source to generate the blue Adw GTK3 variants. GNOME Shell theming still requires the separate **User Themes** extension to be installed and enabled. [Kali Adw GTK3 source](https://gitlab.com/kalilinux/packages/adw-gtk3-kali) · [Kali themes](https://gitlab.com/kalilinux/packages/kali-themes)
+**Kali Linux itself is intentionally not a target platform.** KaliDE is for bringing Kali's desktop appearance to other Linux distributions. It downloads selected theme assets from Kali's repositories; it does not install Kali or its desktop metapackages. For GNOME, KaliDE builds the upstream `adw-gtk3-kali` Meson project with `sassc` and installs generated CSS plus the blue Adw GTK3 variants. This avoids copying uncompiled SCSS source files. GNOME Shell theming uses the distribution-packaged **User Themes** extension where a verified package mapping exists (Debian and Fedora); KaliDE installs and enables it when possible. [Kali Adw GTK3 source](https://gitlab.com/kalilinux/packages/adw-gtk3-kali) · [Kali themes](https://gitlab.com/kalilinux/packages/kali-themes)
 
 ## What it does
 
 - Downloads theme assets from Kali's `kali-themes` repository and wallpapers from `kali-wallpapers`.
 - Installs Plasma desktop themes, Kali Global Themes, color schemes and GTK themes on KDE sessions.
 - Installs Kali GTK themes and the `Flat-Remix-Blue-Dark` icon theme for GNOME and other GTK desktops.
-- On GNOME, optionally installs Kali's blue Adw GTK3 theme variant, applies GTK/icon/dark-mode GSettings where available, and selects Kali's GNOME Shell theme if its CSS and the User Themes schema are present.
+- On GNOME, optionally installs Kali's blue Adw GTK3 theme variant, applies GTK/icon/dark-mode GSettings where available, installs and enables Dash to Dock from the distribution's package repositories where a package mapping is known, and selects Kali's GNOME Shell theme if its CSS and the User Themes schema are present.
+- Configures Dash to Dock with a fixed translucent dark background (72% background opacity) when its GSettings schema is available.
+- Installs GNOME Console (KGX) on supported GNOME distributions when it is missing, then enables its native transparency setting (`org.gnome.Console transparency=true`). The existing GNOME Terminal is not removed or replaced; launch KGX with `kgx`.
 - Uses a blobless sparse clone of `kali-wallpapers` and copies only the newest year's `backgrounds/` images to `~/Pictures/Kali/` (it does **not** change the current wallpaper automatically).
 - Creates a Kali-oriented Konsole profile on KDE sessions and uses an upstream Kali Konsole color scheme when one is present. If not, it creates a dark community fallback scheme.
 - Optionally installs the upstream Kali Zsh configuration, Zsh plugins where packaged, and KaliDE's two-line colored prompt: blue/green user styling with `㉿`, and red root styling with `💀` and `#`.
@@ -42,7 +46,7 @@ Fedora KDE Plasma 6 is the only maintainer-tested combination. Use `--experiment
 - Git. KaliDE offers to install it if a supported package manager is detected.
 - Internet access for the upstream Git repositories.
 - For Zsh package installation: a supported package manager, `sudo` or `doas`, and availability of Zsh packages in the distribution's repositories.
-- For GNOME settings: an active GNOME user session with `gsettings` and a working user D-Bus session.
+- For GNOME settings: an active GNOME user session with `gsettings` and a working user D-Bus session. KaliDE builds the Adw GTK3 source with Meson, sassc and Ninja, installing these build tools from Debian or Fedora repositories if needed.
 
 Package managers detected for optional dependency installation: DNF, APT, Pacman, Zypper and APK. Package names and GNOME schema availability differ between distributions; on unsupported systems, install required tools manually. KaliDE does not add Kali repositories. Kali Linux itself is rejected as a target because it is the upstream source of the desktop assets.
 
@@ -50,7 +54,7 @@ The script installs theme files in the user's home directory. `sudo` or `doas` i
 
 ## Quick start
 
-### Tested baseline: Fedora KDE Plasma 6
+### Fedora KDE Plasma 6 — tested
 
 ```bash
 git clone https://github.com/3b1rd/KaliDE.git
@@ -71,17 +75,21 @@ To additionally change the login shell to Zsh (you will be asked for your accoun
 ./kali-de.sh install --with-zsh --set-default-shell
 ```
 
-### Experimental: Fedora GNOME or another Linux distribution / desktop
+### Debian 13 (Trixie) + GNOME Shell 48 — tested
 
-Review the limitations above, then explicitly opt in:
+The Debian 13 GNOME path is tested and does not require `--experimental`:
+
+```bash
+./kali-de.sh install
+./kali-de.sh install --with-zsh --set-default-shell
+```
+
+### Other distributions / desktop combinations — experimental
+
+Review the limitations above, then explicitly opt in. For example, Fedora GNOME:
 
 ```bash
 ./kali-de.sh install --experimental
-```
-
-With Zsh:
-
-```bash
 ./kali-de.sh install --experimental --with-zsh
 ```
 
@@ -107,8 +115,8 @@ After installation, log out and back in if GTK/GNOME settings do not refresh. Pi
 
 | Command | Action |
 |---|---|
-| `./kali-de.sh install` | Install on the tested Fedora KDE baseline and apply Kali Dark. |
-| `./kali-de.sh install --experimental` | Opt into untested distributions and non-KDE desktops. |
+| `./kali-de.sh install` | Install on a maintainer-tested platform (Fedora KDE Plasma 6 or Debian 13 GNOME 48). |
+| `./kali-de.sh install --experimental` | Opt into distribution/desktop combinations not listed as tested. |
 | `./kali-de.sh install --with-zsh` | Install Kali's `.zshrc`, available Zsh plugins and the two-line user/root prompt. |
 | `./kali-de.sh install --experimental --with-zsh` | Same Zsh setup on an experimental platform. |
 | `./kali-de.sh install --with-zsh --set-default-shell` | Also set Zsh as the current user's login shell. |
@@ -118,20 +126,25 @@ After installation, log out and back in if GTK/GNOME settings do not refresh. Pi
 | `./kali-de.sh restore` | Restore the pre-install appearance settings and KaliDE-managed assets. |
 | `./kali-de.sh restore --original` | Restore all backed-up config files and settings exactly as they were before install. |
 
-## GNOME support (experimental)
+## GNOME support
 
 On a detected GNOME session, KaliDE:
 
 1. Copies the Kali GTK theme directories from `kali-themes`.
-2. Clones Kali's `adw-gtk3-kali` source and, when its expected upstream source tree is present, installs the base Adw GTK3 themes and creates Kali's blue light/dark accent wrappers.
-3. Copies `Flat-Remix-Blue-Dark` icons.
-4. Uses `gsettings` to set the Kali Adw GTK3 dark theme (or a Kali GTK fallback), icon theme and dark color preference when those keys exist and are writable.
-5. Searches the installed Kali theme directories for `gnome-shell/gnome-shell.css`. If found and `org.gnome.shell.extensions.user-theme` is available, it sets the User Themes extension's theme name.
-6. Saves the original values of every GNOME GSettings key it changes and restores them on `restore`.
+2. Copies `Flat-Remix-Blue-Dark` icons.
+3. Clones Kali's `adw-gtk3-kali` source, builds it with Meson and sassc, and installs the compiled base themes. KaliDE verifies that generated `gtk.css`, `gtk-dark.css` and `libadwaita.css` exist before selecting the theme; it does not copy uncompiled SCSS as if it were a ready-to-use theme.
+4. Creates Kali's blue light/dark Adw GTK3 accent wrappers and uses `gsettings` to set the dark theme (or a Kali GTK fallback), icon theme and dark color preference where supported.
+5. Installs the distribution-packaged **Dash to Dock** extension when a package mapping is known, enables `dash-to-dock@micxgx.gmail.com`, places it at the bottom and applies a fixed dark background at 72% opacity. Debian/Ubuntu use `gnome-shell-extension-dashtodock`; Fedora uses `gnome-shell-extension-dash-to-dock`. Other distributions may need manual extension installation.
+6. Enables GNOME Console's native transparency with `org.gnome.Console transparency=true` if that key exists in the installed KGX schema. This key is a boolean switch, not a percentage slider; it enables Console's built-in translucent background.
+7. Searches for a dark Kali `gnome-shell/gnome-shell.css` first. Where a verified package mapping exists, KaliDE installs the GNOME **User Themes** extension, selects `Kali-Dark`, adds the extension UUID to GNOME's persistent `enabled-extensions` list without removing other extensions, and attempts immediate activation.
+8. If GNOME Shell has not discovered a newly installed system extension in the current session, it remains queued in `enabled-extensions` and activates automatically at the next login. No manual UUID command or rerun is required.
+9. Saves the original values of every GNOME GSettings key it changes, including the enabled extension list, and restores them on `restore`.
 
-**Manual GNOME step:** install and enable GNOME's **User Themes** extension using the extension mechanism provided by your distribution. KaliDE does not enable or install GNOME Shell extensions automatically. If the extension is missing or incompatible with your GNOME Shell version, GTK theme and icon settings may still apply while the top bar, overview and shell controls keep the default theme.
+**Validated GNOME configuration:** Debian 13 (Trixie) with GNOME Shell 48 has been tested. On Debian, KaliDE installs `gnome-shell-extension-user-theme`, enables the `user-theme@gnome-shell-extensions.gcampax.github.com` extension, and applies the selected `Kali-Dark` shell CSS. Fedora GNOME and other GNOME versions/distributions remain experimental. If User Themes is unavailable or incompatible, GTK and icon styling plus Dash to Dock can still work while the top bar, overview and shell controls retain the default theme.
 
-GTK4 and libadwaita applications may ignore third-party GTK theme settings depending on their toolkit version and application implementation. GNOME Shell CSS compatibility also depends on the GNOME Shell version. This path is experimental and needs testing on each target GNOME release.
+The Dash to Dock package is left installed after `restore`, but KaliDE restores the previous enabled-extension list and saved dock settings. Remove the package manually if you no longer want the extension installed.
+
+GTK4 and libadwaita applications may ignore third-party GTK theme settings depending on their toolkit version and application implementation. GNOME Shell CSS compatibility also depends on the GNOME Shell version. The GNOME path is validated on Debian 13 GNOME 48; other GNOME releases and distributions still require testing.
 
 ## Other Linux distributions and desktop environments
 
@@ -140,7 +153,7 @@ Kali Linux is intentionally excluded as an installation target: Kali is the upst
 For other target distributions, the installer detects DNF, APT, Pacman, Zypper or APK for optional dependency installation and uses `sudo` or `doas` for privileged package operations. Package-manager support is not the same as a tested distribution matrix. KaliDE's assets are installed in user directories, so it avoids writing into `/usr/share` and does not change the distribution's package sources.
 
 - KDE sessions use the Plasma/Konsole integration when the relevant KDE commands exist.
-- GNOME sessions use the GSettings path above.
+- GNOME sessions use the GSettings path above, including the saved Dash to Dock state and GNOME Console (KGX) transparency.
 - Other sessions receive GTK theme, icon and wallpaper files for manual selection. KaliDE does not currently configure XFCE panels, Cinnamon applets, MATE panels, LXQt panels or other docks automatically.
 - The root login shell is not changed. To open a root Zsh with the red prompt, run `sudo -i zsh` (or `doas -s zsh` where configured).
 
@@ -170,10 +183,15 @@ The first installation creates a snapshot under (the internal directory name rem
 
 The snapshot records whether each managed file/directory existed before installation and saves a copy when it did. Re-running `install` keeps the original snapshot instead of overwriting it.
 
-- `restore` applies **Breeze Dark** on KDE, or restores the saved GNOME GSettings values on GNOME, then restores KaliDE-managed files, the previous user `.zshrc`, root `/root/.zshrc` and the login shell if Zsh was selected by this script. It does not reset desktop panel or dock layout. The copied wallpaper archive is kept so a currently selected Kali wallpaper does not become a missing file.
+- `restore` applies **Breeze Dark** on KDE, or restores the saved GNOME GSettings values on GNOME (including Dash to Dock enablement and settings), then restores KaliDE-managed files, the previous user `.zshrc`, root `/root/.zshrc` and the login shell if Zsh was selected by this script. It does not reset desktop panel or dock layout. The Dash to Dock package itself is left installed; the extension is returned to its previous enabled/disabled state. The copied wallpaper archive is kept so a currently selected Kali wallpaper does not become a missing file.
 - `restore --original` restores the backed-up desktop configuration files and GNOME settings as well, so the appearance returns to the pre-install state. This is the most exact rollback, but it also reverts edits made to those backed-up files/settings after installing KaliDE.
 
 After a successful restore, the snapshot is archived as `~/.local/state/kali-de/backup-YYYYMMDD-HHMMSS/`, and a later installation creates a fresh snapshot.
+
+## Terminal transparency
+
+- **GNOME Console (KGX):** when the installed schema exposes `org.gnome.Console transparency`, KaliDE backs up its previous boolean value and sets it to `true`. GNOME Console does not expose a numeric opacity percentage through this key; it enables its native transparent/translucent background. KaliDE installs the `gnome-console` package on supported GNOME distributions if the schema is missing. Launch the app with `kgx`; the regular GNOME Terminal is left untouched. Stock Debian GNOME Terminal does not provide the same native profile transparency setting, so KaliDE does not pretend that setting KGX's key configures GNOME Terminal.
+- **Konsole:** KaliDE sets `Opacity=0.0` in the installed user color-scheme copy. In Konsole this means fully transparent, rather than a nearly opaque value. The color scheme remains user-local and is restored by KaliDE's rollback.
 
 ## Panel transparency
 
@@ -183,12 +201,12 @@ For an optional GUI-managed solution, see [docs/PANEL-COLORIZER.md](docs/PANEL-C
 
 ## Important limitations
 
-- Fedora KDE Plasma 6 is the only tested platform. Fedora GNOME, Debian GNOME/KDE and other target distributions/desktops are explicitly experimental.
+- Tested combinations: Fedora KDE Plasma 6 and Debian 13 (Trixie) GNOME 48. Fedora GNOME, other Debian versions/desktops and other target combinations remain experimental.
 - Kali Linux is not a target platform and is rejected by the installer; its repositories are used only as upstream asset sources.
 - Kali's current source tree does not necessarily ship an Aurorae window-decoration theme. If it is absent, the script leaves Breeze window decorations in place.
 - Git checkouts use each repository's configured default branch; no branch name is hard-coded. The wallpaper repository is cloned with `--filter=blob:none --sparse`, then only the latest year directory is checked out. This requires Git and GitLab server support for partial clone filters.
 - Flat Remix links are copied without dereferencing. Dangling or cyclic symlinks in the upstream tree are skipped; valid aliases are kept.
-- Kali Global Theme and GNOME Shell theme application depend on the upstream assets and desktop version. The script does not install a complete Kali desktop environment or its full extension bundle.
+- Kali Global Theme and GNOME Shell theme application depend on the upstream assets and desktop version. The script does not install a complete Kali desktop environment or its full extension bundle. Dash to Dock package availability and extension compatibility vary by target distribution and GNOME version.
 - The script copies wallpapers but does not choose one automatically, preserving the user's current wallpaper and desktop layout.
 - GTK theme availability and application support vary. Libadwaita applications may ignore GTK theme settings.
 - The script does not install Kali tools, Kali repositories, or a Kali kernel. It changes desktop appearance only.
