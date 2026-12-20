@@ -7,7 +7,7 @@ IFS=$'\n\t'
 # Keep this internal id stable: existing installs store rollback snapshots and caches under it.
 APP="kali-de"
 BRAND="KaliDE"
-VERSION="1.1.5"
+VERSION="1.1.6"
 HOME_DIR="${HOME:?HOME is not set}"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME_DIR/.local/state}/$APP"
 BACKUP_DIR="$STATE_ROOT/backup"
@@ -84,7 +84,8 @@ Notes:
   * KDE gets Plasma/Global Theme and Konsole integration. GNOME gets GTK/icon and optional Shell theme integration.
   * Other desktops receive GTK/icon/wallpaper assets only; desktop-specific layout is not changed.
   * GNOME installs and enables Dash to Dock where a distribution package is available, then applies a translucent dock style.
-  * GNOME Console transparency is enabled when its GSettings schema exposes the transparency key.
+  * GNOME Console uses Fira Code at 10 pt when its custom-font settings are available; its native transparency is enabled separately.
+  * Konsole uses Fira Code at 10 pt in the KaliDE profile; the font package is installed from the target distribution's repository where mapped.
   * The script does not reset or rearrange KDE panels/docks.
   * Wallpapers are copied to ~/Pictures/Kali; choose one manually. Normal restore keeps this archive.
   * Panel Colorizer is optional and documented in docs/PANEL-COLORIZER.md.
@@ -182,6 +183,57 @@ install_packages() {
       die "No supported package manager was detected. Install these packages manually: $*"
       ;;
   esac
+}
+
+# Fira Code is installed from the target distribution's own package repository.
+# The mappings below are the upstream project's documented package names, with
+# openSUSE's package name taken from SUSE Package Hub.
+fira_code_package_for_os() {
+  case "${OS_ID,,}" in
+    debian|ubuntu|linuxmint|pop) printf '%s\n' fonts-firacode ;;
+    fedora) printf '%s\n' fira-code-fonts ;;
+    arch|manjaro|endeavouros) printf '%s\n' ttf-fira-code ;;
+    opensuse*|opensuse-tumbleweed|opensuse-leap) printf '%s\n' fira-code-fonts ;;
+    *) return 1 ;;
+  esac
+}
+
+fira_code_font_available() {
+  command -v fc-match >/dev/null 2>&1 || return 1
+  fc-match -f '%{family}\n' 'Fira Code' 2>/dev/null | grep -Fxq 'Fira Code'
+}
+
+install_fira_code_font() {
+  local package
+  if [[ "${NO_APPLY:-0}" == "1" ]]; then
+    log "Skipping Fira Code package installation (--no-apply)."
+    return 0
+  fi
+  if fira_code_font_available; then
+    log 'Fira Code is already installed.'
+    return 0
+  fi
+
+  package="$(fira_code_package_for_os)" || {
+    warn "No verified Fira Code package mapping for '$OS_ID'; install Fira Code manually to use the requested terminal font."
+    return 0
+  }
+  if [[ -z "$PACKAGE_MANAGER" || -z "$PRIVILEGE_CMD" ]]; then
+    warn "Fira Code is not installed and package installation is unavailable; install '$package' manually."
+    return 0
+  fi
+
+  log "Installing Fira Code font package '$package'..."
+  if ! install_packages "$package"; then
+    warn "Could not install '$package'; terminal settings will still request Fira Code and may use a fallback font until it is installed."
+    return 0
+  fi
+  command -v fc-cache >/dev/null 2>&1 && fc-cache -f >/dev/null 2>&1 || true
+  if fira_code_font_available; then
+    ok 'Installed Fira Code; terminals will use Fira Code at 10 pt.'
+  else
+    warn "Package '$package' was installed, but Fontconfig cannot yet resolve 'Fira Code'. Restart the session or check the package installation."
+  fi
 }
 
 is_tested_platform() {
@@ -470,9 +522,11 @@ install_kali_assets() {
 
   case "$DESKTOP_KIND" in
     kde)
+      install_fira_code_font
       install_plasma_assets "$themes"
       ;;
     gnome)
+      install_fira_code_font
       install_adw_gtk3_kali_assets
       install_gnome_dash_to_dock
       log "GNOME detected: installed Kali GTK, Adw GTK3, icon and Dash to Dock assets; GNOME settings will be applied separately."
@@ -766,6 +820,19 @@ configure_gnome_terminal_transparency() {
   fi
 }
 
+configure_gnome_terminal_font() {
+  if ! gsettings_key_available org.gnome.Console use-system-font || \
+     ! gsettings_key_available org.gnome.Console custom-font; then
+    warn "GNOME Console's custom-font settings are unavailable; set its font to Fira Code 10 manually if desired."
+    return 0
+  fi
+
+  # KGX has its own font preferences; do not change the desktop-wide monospace font.
+  set_gsettings_managed org.gnome.Console use-system-font 'false'
+  set_gsettings_managed org.gnome.Console custom-font "'Fira Code 10'"
+  ok 'Configured GNOME Console to use Fira Code (10 pt).'
+}
+
 ensure_gnome_extension_enabled() {
   local uuid="$1" current extension variant found=0
   local -a extensions=()
@@ -909,6 +976,7 @@ apply_gnome_theme() {
   fi
 
   configure_gnome_terminal_transparency
+  configure_gnome_terminal_font
   log "GNOME theme settings applied where supported. Dash to Dock and GNOME Console integration were attempted."
 }
 
@@ -1019,6 +1087,7 @@ SCHEME
   cat > "$profile" <<PROFILE
 [Appearance]
 ColorScheme=$scheme_name
+Font=Fira Code,10,-1,5,50,0,0,0,0,0
 [General]
 Name=Kali DE
 Parent=FALLBACK/
@@ -1031,7 +1100,7 @@ PROFILE
   else
     warn "kwriteconfig was not found; Konsole profile was installed but not selected automatically."
   fi
-  ok "Installed a Kali DE Konsole profile. Open a new Konsole window to check it."
+  ok "Installed a Kali DE Konsole profile with Fira Code at 10 pt. Open a new Konsole window to check it."
 }
 
 apply_kali_theme() {

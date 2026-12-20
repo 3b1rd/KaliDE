@@ -6,14 +6,14 @@
 
 **Maintainer:** [3b1rd](https://github.com/3b1rd)
 
-**Version 1.1.5 — tested on Fedora KDE Plasma 6 and Debian 13 GNOME 48.**
+**Version 1.1.6 — tested on Fedora KDE Plasma 6 and Debian 13 GNOME 48.**
 
 ## Platform support
 
 | Platform | Status | What KaliDE configures |
 |---|---|---|
-| Fedora + KDE Plasma 6 | **Tested** | Plasma themes, Global Theme, colors, GTK themes, icons, wallpapers, Konsole and optional Zsh |
-| Debian 13 (Trixie) + GNOME 48 | **Tested** | Kali GTK/Adw GTK3 themes, icons, Dash to Dock, GNOME Console transparency, GNOME User Themes / Kali-Dark Shell theme, wallpapers and optional Zsh |
+| Fedora + KDE Plasma 6 | **Tested** | Plasma themes, Global Theme, colors, GTK themes, icons, wallpapers, Konsole with Fira Code 10 pt and optional Zsh |
+| Debian 13 (Trixie) + GNOME 48 | **Tested** | Kali GTK/Adw GTK3 themes, icons, Dash to Dock, GNOME Console transparency and Fira Code 10 pt, GNOME User Themes / Kali-Dark Shell theme, wallpapers and optional Zsh |
 | Fedora + GNOME | **Experimental / untested** | GNOME styling path is implemented, but this distribution/desktop combination has not been validated |
 | Debian versions other than 13, or Debian + KDE | **Experimental / untested** | Desktop-specific path is implemented, but not validated on these combinations |
 | Ubuntu and derivatives + KDE or GNOME | **Experimental / untested** | Same desktop-specific path where the required packages and schemas exist |
@@ -33,9 +33,10 @@ Fedora KDE Plasma 6 and Debian 13 (Trixie) GNOME 48 are the maintainer-tested co
 - Installs Kali GTK themes and the `Flat-Remix-Blue-Dark` icon theme for GNOME and other GTK desktops.
 - On GNOME, optionally installs Kali's blue Adw GTK3 theme variant, applies GTK/icon/dark-mode GSettings where available, installs and enables Dash to Dock from the distribution's package repositories where a package mapping is known, and selects Kali's GNOME Shell theme if its CSS and the User Themes schema are present.
 - Configures Dash to Dock with a fixed translucent dark background (72% background opacity) when its GSettings schema is available.
-- Installs GNOME Console (KGX) on supported GNOME distributions when it is missing, then enables its native transparency setting (`org.gnome.Console transparency=true`). The existing GNOME Terminal is not removed or replaced; launch KGX with `kgx`.
+- Installs GNOME Console (KGX) on supported GNOME distributions when it is missing, enables its native transparency setting (`org.gnome.Console transparency=true`), and selects **Fira Code (10 pt)** through KGX's own `custom-font` / `use-system-font` settings. The existing GNOME Terminal is not removed or replaced; launch KGX with `kgx`.
+- Installs the Fira Code font package from the distribution repository where a package mapping is known: Debian/Ubuntu derivatives (`fonts-firacode`), Fedora (`fira-code-fonts`), Arch derivatives (`ttf-fira-code`) and openSUSE (`fira-code-fonts`).
 - Uses a blobless sparse clone of `kali-wallpapers` and copies only the newest year's `backgrounds/` images to `~/Pictures/Kali/` (it does **not** change the current wallpaper automatically).
-- Creates a Kali-oriented Konsole profile on KDE sessions and uses an upstream Kali Konsole color scheme when one is present. If not, it creates a dark community fallback scheme.
+- Creates a Kali-oriented Konsole profile on KDE sessions and uses an upstream Kali Konsole color scheme when one is present. If not, it creates a dark community fallback scheme. The profile uses **Fira Code (10 pt)** and keeps the configured 5% background transparency.
 - Optionally installs the upstream Kali Zsh configuration, Zsh plugins where packaged, and KaliDE's two-line colored prompt: blue/green user styling with `㉿`, and red root styling with `💀` and `#`.
 - Applies `org.kali.kalidark.desktop` on KDE using `plasma-apply-lookandfeel` **without** `--resetLayout`; the script does not intentionally rearrange panels or widgets.
 - Saves a rollback snapshot before changing managed files and GNOME settings.
@@ -47,6 +48,7 @@ Fedora KDE Plasma 6 and Debian 13 (Trixie) GNOME 48 are the maintainer-tested co
 - Internet access for the upstream Git repositories.
 - For Zsh package installation: a supported package manager, `sudo` or `doas`, and availability of Zsh packages in the distribution's repositories.
 - For GNOME settings: an active GNOME user session with `gsettings` and a working user D-Bus session. KaliDE builds the Adw GTK3 source with Meson, sassc and Ninja, installing these build tools from Debian or Fedora repositories if needed.
+- Fira Code is installed from the distribution package repository where KaliDE has a known package mapping. On other distributions, install Fira Code manually; KaliDE will still request it in supported terminal profiles, and the terminal may use a fallback until the font is installed.
 
 Package managers detected for optional dependency installation: DNF, APT, Pacman, Zypper and APK. Package names and GNOME schema availability differ between distributions; on unsupported systems, install required tools manually. KaliDE does not add Kali repositories. Kali Linux itself is rejected as a target because it is the upstream source of the desktop assets.
 
@@ -136,9 +138,10 @@ On a detected GNOME session, KaliDE:
 4. Creates Kali's blue light/dark Adw GTK3 accent wrappers and uses `gsettings` to set the dark theme (or a Kali GTK fallback), icon theme and dark color preference where supported.
 5. Installs the distribution-packaged **Dash to Dock** extension when a package mapping is known, enables `dash-to-dock@micxgx.gmail.com`, places it at the bottom and applies a fixed dark background at 72% opacity. Debian/Ubuntu use `gnome-shell-extension-dashtodock`; Fedora uses `gnome-shell-extension-dash-to-dock`. Other distributions may need manual extension installation.
 6. Enables GNOME Console's native transparency with `org.gnome.Console transparency=true` if that key exists in the installed KGX schema. This key is a boolean switch, not a percentage slider; it enables Console's built-in translucent background.
-7. Searches for a dark Kali `gnome-shell/gnome-shell.css` first. Where a verified package mapping exists, KaliDE installs the GNOME **User Themes** extension, selects `Kali-Dark`, adds the extension UUID to GNOME's persistent `enabled-extensions` list without removing other extensions, and attempts immediate activation.
-8. If GNOME Shell has not discovered a newly installed system extension in the current session, it remains queued in `enabled-extensions` and activates automatically at the next login. No manual UUID command or rerun is required.
-9. Saves the original values of every GNOME GSettings key it changes, including the enabled extension list, and restores them on `restore`.
+7. Sets GNOME Console's own `use-system-font=false` and `custom-font='Fira Code 10'` settings when the installed KGX schema exposes both keys. The desktop-wide monospace font is not changed.
+8. Searches for a dark Kali `gnome-shell/gnome-shell.css` first. Where a verified package mapping exists, KaliDE installs the GNOME **User Themes** extension, selects `Kali-Dark`, adds the extension UUID to GNOME's persistent `enabled-extensions` list without removing other extensions, and attempts immediate activation.
+9. If GNOME Shell has not discovered a newly installed system extension in the current session, it remains queued in `enabled-extensions` and activates automatically at the next login. No manual UUID command or rerun is required.
+10. Saves the original values of every GNOME GSettings key it changes, including the enabled extension list and KGX font settings, and restores them on `restore`.
 
 **Validated GNOME configuration:** Debian 13 (Trixie) with GNOME Shell 48 has been tested. On Debian, KaliDE installs `gnome-shell-extension-user-theme`, enables the `user-theme@gnome-shell-extensions.gcampax.github.com` extension, and applies the selected `Kali-Dark` shell CSS. Fedora GNOME and other GNOME versions/distributions remain experimental. If User Themes is unavailable or incompatible, GTK and icon styling plus Dash to Dock can still work while the top bar, overview and shell controls retain the default theme.
 
@@ -192,6 +195,13 @@ After a successful restore, the snapshot is archived as `~/.local/state/kali-de/
 
 - **GNOME Console (KGX):** when the installed schema exposes `org.gnome.Console transparency`, KaliDE backs up its previous boolean value and sets it to `true`. GNOME Console does not expose a numeric opacity percentage through this key; it enables its native transparent/translucent background. KaliDE installs the `gnome-console` package on supported GNOME distributions if the schema is missing. Launch the app with `kgx`; the regular GNOME Terminal is left untouched. Stock Debian GNOME Terminal does not provide the same native profile transparency setting, so KaliDE does not pretend that setting KGX's key configures GNOME Terminal.
 - **Konsole:** KaliDE sets `Opacity=0.95` in the installed user color-scheme copy, which means 95% opaque (5% transparent). The color scheme remains user-local and is restored by KaliDE's rollback.
+
+## Terminal font
+
+- **Konsole:** the KaliDE profile sets `Font=Fira Code,10,...`, which selects Fira Code at 10 pt.
+- **GNOME Console (KGX):** KaliDE disables the system-font option and sets `custom-font` to `Fira Code 10`. This is a per-terminal setting; it does not change the desktop-wide monospace font.
+- **Font package:** KaliDE installs Fira Code from the distribution package repository when a package mapping is known. The installer verifies the font with Fontconfig where `fc-match` is available. If a package is unavailable or the distribution is not mapped, it warns instead of aborting the desktop installation. Install Fira Code manually in that case, then reopen the terminal.
+- **Other desktop terminals:** XFCE Terminal, MATE Terminal, QTerminal and other GTK-only/unsupported terminal applications are not currently configured automatically.
 
 ## Panel transparency
 

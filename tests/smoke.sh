@@ -6,7 +6,7 @@ test ! -e "$ROOT/README.ru.md"
 grep -Fq 'Kali Linux itself is intentionally not a target platform' "$ROOT/README.md"
 ! grep -Fq 'Kali GNOME metapackage' "$ROOT/README.md"
 "$ROOT/kali-de.sh" help >/dev/null
-"$ROOT/kali-de.sh" --version | grep -Fxq 'KaliDE 1.1.5'
+"$ROOT/kali-de.sh" --version | grep -Fxq 'KaliDE 1.1.6'
 grep -Fq 'Debian 13 GNOME 48' "$ROOT/README.md"
 grep -Fq 'enabled-extensions' "$ROOT/kali-de.sh"
 grep -Fq 'git clone --depth 1 "$url" "$destination"' "$ROOT/kali-de.sh"
@@ -30,12 +30,56 @@ ROOT="$ROOT" bash -c '
   if is_tested_platform; then exit 1; fi
   OS_ID=fedora OS_VERSION_ID=43 DESKTOP_KIND=kde
   is_tested_platform
+  OS_ID=debian
+  test "$(fira_code_package_for_os)" = fonts-firacode
+  OS_ID=fedora
+  test "$(fira_code_package_for_os)" = fira-code-fonts
+  OS_ID=arch
+  test "$(fira_code_package_for_os)" = ttf-fira-code
+  OS_ID=opensuse-tumbleweed
+  test "$(fira_code_package_for_os)" = fira-code-fonts
 '
 
 # Regression test: broken/cyclic upstream icon aliases must not abort the install.
 TEST_HOME="$(mktemp -d)"
 export TEST_HOME
 trap 'rm -rf -- "$TEST_HOME"' EXIT
+
+# Fira Code package installation is optional/fail-soft and verifies that
+# Fontconfig can resolve the requested family after package installation.
+FONT_HOME="$TEST_HOME/font-home"
+FONT_BIN="$TEST_HOME/font-bin"
+mkdir -p "$FONT_HOME" "$FONT_BIN"
+cat > "$FONT_BIN/fc-match" <<'FCMATCH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -f "$FAKE_FIRA_CODE_MARKER" ]]; then
+  printf 'Fira Code\n'
+else
+  printf 'Noto Sans\n'
+fi
+FCMATCH
+cat > "$FONT_BIN/fc-cache" <<'FCCACHE'
+#!/usr/bin/env bash
+exit 0
+FCCACHE
+chmod +x "$FONT_BIN/fc-match" "$FONT_BIN/fc-cache"
+HOME="$FONT_HOME" ROOT="$ROOT" PATH="$FONT_BIN:$PATH" \
+FAKE_FIRA_CODE_MARKER="$TEST_HOME/fira-code-installed" bash -c '
+  set -euo pipefail
+  source "$ROOT/kali-de.sh"
+  OS_ID=debian
+  PACKAGE_MANAGER=apt-get
+  PRIVILEGE_CMD=mock
+  install_packages() {
+    test "$1" = fonts-firacode
+    : > "$FAKE_FIRA_CODE_MARKER"
+  }
+  install_fira_code_font
+  test -f "$FAKE_FIRA_CODE_MARKER"
+  fira_code_font_available
+'
+
 HOME="$TEST_HOME" ROOT="$ROOT" bash -c '
   set -euo pipefail
   source "$ROOT/kali-de.sh"
@@ -131,7 +175,7 @@ case "${1:-}" in
       org.gnome.desktop.interface) printf '%s\n' gtk-theme icon-theme color-scheme ;;
       org.gnome.shell) printf '%s\n' enabled-extensions ;;
       org.gnome.shell.extensions.user-theme) printf '%s\n' name ;;
-      org.gnome.Console) printf '%s\n' transparency ;;
+      org.gnome.Console) printf '%s\n' transparency use-system-font custom-font ;;
     esac
     ;;
   writable) echo true ;;
@@ -162,6 +206,10 @@ ROOT="$ROOT" FAKE_GSETTINGS_LOG="$TEST_HOME/gsettings.log" bash -c '
   grep -Fq "org.gnome.Console" "$FAKE_GSETTINGS_LOG"
   grep -Fq "transparency" "$FAKE_GSETTINGS_LOG"
   grep -Fq "true" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "use-system-font" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "false" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "custom-font" "$FAKE_GSETTINGS_LOG"
+  grep -Fq "Fira Code 10" "$FAKE_GSETTINGS_LOG"
   restore_gsettings
   grep -Fq "org.gnome.desktop.interface" "$FAKE_GSETTINGS_LOG"
   grep -Fq "Adwaita" "$FAKE_GSETTINGS_LOG"
@@ -184,7 +232,7 @@ case "${1:-}" in
     ;;
   list-keys)
     if [[ "${2:-}" == "org.gnome.Console" && -f "$FAKE_KGX_MARKER" ]]; then
-      printf '%s\n' transparency
+      printf '%s\n' transparency use-system-font custom-font
     fi
     ;;
   writable) echo true ;;
@@ -208,10 +256,15 @@ FAKE_KGX_PACKAGE_LOG="$TEST_HOME/kgx-package.log" bash -c '
     : > "$FAKE_KGX_MARKER"
   }
   configure_gnome_terminal_transparency
+  configure_gnome_terminal_font
   grep -Fq "gnome-console" "$FAKE_KGX_PACKAGE_LOG"
   grep -Fq 'org.gnome.Console' "$FAKE_KGX_SETTINGS_LOG"
   grep -Fq 'transparency' "$FAKE_KGX_SETTINGS_LOG"
   grep -Fq 'true' "$FAKE_KGX_SETTINGS_LOG"
+  grep -Fq "use-system-font" "$FAKE_KGX_SETTINGS_LOG"
+  grep -Fq "false" "$FAKE_KGX_SETTINGS_LOG"
+  grep -Fq "custom-font" "$FAKE_KGX_SETTINGS_LOG"
+  grep -Fq "Fira Code 10" "$FAKE_KGX_SETTINGS_LOG"
 '
 
 # GNOME integration regression: install/enable Dash to Dock and set its
@@ -291,7 +344,7 @@ HOME="$TEST_HOME/no-priv-home" ROOT="$ROOT" bash -c '
   install_gnome_dash_to_dock
 '
 
-# Konsole must get fully transparent background, not the upstream near-opaque default.
+# Konsole must keep the requested 5% transparency and use Fira Code at 10 pt.
 KONSOLE_HOME="$TEST_HOME/konsole-home"
 KONSOLE_THEMES="$TEST_HOME/konsole-themes"
 mkdir -p "$KONSOLE_HOME" "$KONSOLE_THEMES/share/konsole"
@@ -311,6 +364,7 @@ bash -c '
   source "$ROOT/kali-de.sh"
   install_konsole_assets "$KONSOLE_THEMES"
   grep -Fxq "Opacity=0.95" "$HOME/.local/share/konsole/Kali-Dark.colorscheme"
+  grep -Fxq "Font=Fira Code,10,-1,5,50,0,0,0,0,0" "$HOME/.local/share/konsole/Kali-DE.profile"
 '
 
 # Regression test: build Adw GTK3 from SCSS through Meson so generated CSS
